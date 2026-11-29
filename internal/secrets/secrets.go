@@ -145,19 +145,43 @@ func LoadAPIKey(provider string) (string, error) {
 // CacheKey returns the key sealing the offline cache of a user, creating a
 // random one on first use. It never touches the disk.
 func CacheKey(userID string) ([]byte, error) {
+	key, _, err := NewCacheKey(userID)
+	return key, err
+}
+
+// NewCacheKey is CacheKey that also reports whether the key was created just
+// now. A cache file that already exists is then sealed with a key that is
+// gone (another secret manager, a reset keyring) and can never be read again,
+// so the caller starts a fresh cache.
+func NewCacheKey(userID string) (key []byte, created bool, err error) {
 	name := "cache-key-" + userID
 	v, err := keyring.Get(service, name)
 	if err == nil {
-		return base64.StdEncoding.DecodeString(v)
+		key, err = base64.StdEncoding.DecodeString(v)
+		return key, false, err
 	}
 	if !errors.Is(err, keyring.ErrNotFound) {
-		return nil, err
+		return nil, false, err
 	}
-	key := make([]byte, 32)
+	key = make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return key, keyring.Set(service, name, base64.StdEncoding.EncodeToString(key))
+	if err := keyring.Set(service, name, base64.StdEncoding.EncodeToString(key)); err != nil {
+		return nil, false, err
+	}
+	return key, true, nil
+}
+
+// ExistingCacheKey returns the cache key if the keyring has one. Unlike
+// CacheKey it never creates a key.
+func ExistingCacheKey(userID string) ([]byte, bool) {
+	v, err := keyring.Get(service, "cache-key-"+userID)
+	if err != nil {
+		return nil, false
+	}
+	key, err := base64.StdEncoding.DecodeString(v)
+	return key, err == nil
 }
 
 func DeleteCacheKey(userID string) {

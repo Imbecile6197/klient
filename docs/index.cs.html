@@ -394,6 +394,11 @@ packaging/deb.sh 0.7.3   # balíček pro Ubuntu, sestaví se v kontejneru podman
   <h3 id="vsechny-ucty">Všechny účty dohromady</h3>
   <p>Se dvěma a více účty nabídne přepínač účtů <b>Všechny účty</b>: doručenou poštu, hvězdičky, odeslané, archiv, spam a koš všech účtů v jednom seznamu seřazeném podle času. U každé zprávy je vidět adresa jejího účtu a vše, co s ní uděláte – čtení, odpověď, přesun, smazání –, proběhne v tomto účtu; odpověď se píše z něj. Nová zpráva se píše z prvního účtu. Štítky, odkládání, kontakty a nastavení účtu zůstávají v jednotlivých účtech. Klient si zobrazení zapamatuje i pro příští spuštění.</p>
 
+  <h3 id="odhlasene-ucty">Odhlášené účty</h3>
+  <p>Účet, jehož uložené přihlášení chybí nebo už není přijímáno, zůstane v přepínači účtů, ztlumený a označený <b>Odhlášeno</b>, a upozorní na něj pruh nad seznamem zpráv. Stane se to například po změně správce hesel (GNOME Keyring, KeePassXC…) nebo obnovení klíčenky, nebo když ukončíte relaci na webu Protonu. Pokud se Klient spustí dřív, než naběhne síť, účet jen hlásí <b>Nelze se připojit</b> a Klient to zkusí sám znovu.</p>
+  <p>Kliknutím na účet se přihlásíte znovu. U účtu Proton se zobrazí přihlašovací formulář s vyplněným uživatelským jménem, u účtu IMAP se Klient zeptá na heslo. Účet se vrátí na své místo v seznamu a <b>Zpět</b> vás vrátí k účtu, ze kterého jste přišli.</p>
+  <p>Tlačítko s popelnicí v seznamu nebo <b>Odebrat tento účet</b> na přihlašovací stránce odebere účet z Klienta bez přihlášení: smaže se jeho uložené přihlášení, offline cache i záznam v nastavení a Klient požádá Proton o ukončení relace. Zprávy čekající v poště k odeslání se smažou spolu s účtem. Pošta na serveru zůstane nedotčena.</p>
+  <p>Pokud klíčenka přihlášení uložit nedokáže, Klient vás přesto pustí dál, ale upozorní, že se po restartu budete muset přihlásit znovu.</p>
   <h3>Proton Mail</h3>
   <p>Přihlášení přímo přes Proton API včetně dvoufázového ověření a režimu dvou hesel. Heslo se neukládá – v klíčence GNOME zůstane jen token relace a odvozený klíč pro odemčení schránky.</p>
 

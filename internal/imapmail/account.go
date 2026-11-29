@@ -12,7 +12,6 @@ import (
 	"mime"
 	"net"
 	"net/mail"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -194,19 +193,36 @@ func (a *Account) openCache() {
 	if noCache {
 		return
 	}
-	key, err := secrets.CacheKey(a.UserID())
+	key, created, err := secrets.NewCacheKey(a.UserID())
 	if err != nil {
 		return
 	}
-	name := strings.NewReplacer("@", "_at_", ":", "_", "/", "_").Replace(a.UserID())
-	if c, err := cache.Open(filepath.Join(config.DataDir(), "cache", name+".db"), key); err == nil {
+	if c, err := cache.OpenOrReset(a.cachePath(), key, created); err == nil {
 		a.cache = c
 	}
 }
 
-func (a *Account) cachePath() string {
-	name := strings.NewReplacer("@", "_at_", ":", "_", "/", "_").Replace(a.UserID())
+// cachePathFor is the offline cache file of the account with this ID.
+func cachePathFor(id string) string {
+	name := strings.NewReplacer("@", "_at_", ":", "_", "/", "_").Replace(id)
 	return filepath.Join(config.DataDir(), "cache", name+".db")
+}
+
+func (a *Account) cachePath() string { return cachePathFor(a.UserID()) }
+
+// CacheFile is the offline cache file of the account with this ID
+// ("imap:<address>").
+func CacheFile(id string) string { return cachePathFor(id) }
+
+// ForgetLocal removes what Klient keeps on this computer for an IMAP account
+// that is not open: the saved password, the offline cache and its key. A
+// missing item is not an error; the result is the error of the keyring.
+func ForgetLocal(set config.MailServer) error {
+	id := set.ID()
+	err := secrets.SaveMailPassword(id, "")
+	cache.Remove(cachePathFor(id))
+	secrets.DeleteCacheKey(id)
+	return err
 }
 
 // conn returns the command connection, reconnecting if needed. Callers hold a.mu.
@@ -553,12 +569,7 @@ func (a *Account) Close() {
 // Logout forgets the account on this computer: password, cache and its key.
 func (a *Account) Logout(ctx context.Context) error {
 	a.Close()
-	err := secrets.SaveMailPassword(a.set.ID(), "")
-	for _, suffix := range []string{"", "-wal", "-shm"} {
-		_ = os.Remove(a.cachePath() + suffix)
-	}
-	secrets.DeleteCacheKey(a.UserID())
-	return err
+	return ForgetLocal(a.set)
 }
 
 // ---- Listing ---------------------------------------------------------------------

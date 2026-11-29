@@ -59,6 +59,9 @@ type mainView struct {
 	moreBtn   *gtk.Button
 	listPage  *adw.NavigationPage
 	offline   *adw.Banner
+	// An account is signed out; the shown account's session was not saved.
+	signedOut *adw.Banner
+	unsaved   *adw.Banner
 
 	readerPage   *adw.NavigationPage
 	readerStack  *gtk.Stack
@@ -532,6 +535,20 @@ func (m *mainView) buildList() gtk.Widgetter {
 	tv.AddTopBar(m.searchBar)
 	m.offline = adw.NewBanner(i18n.T("Offline – showing the mail saved in the encrypted cache"))
 	tv.AddTopBar(m.offline)
+	m.signedOut = adw.NewBanner("")
+	m.signedOut.SetUseMarkup(false) // addresses may contain & or <
+	m.signedOut.ConnectButtonClicked(func() {
+		if len(m.a.dormant) > 0 {
+			m.a.activateDormant(m.a.dormant[0])
+		}
+	})
+	tv.AddTopBar(m.signedOut)
+	m.unsaved = adw.NewBanner(i18n.T("Signed in, but the session cannot be saved to the keyring. You will have to log in again after restarting."))
+	m.unsaved.SetButtonLabel(i18n.T("Retry Saving"))
+	m.unsaved.ConnectButtonClicked(m.a.retrySaveShown)
+	tv.AddTopBar(m.unsaved)
+	m.updateSignedOut()
+	m.updateUnsaved()
 	cbox := gtk.NewBox(gtk.OrientationHorizontal, 8)
 	cbox.AddCSSClass("checking-bar")
 	sp := gtk.NewSpinner()
@@ -872,6 +889,28 @@ func (m *mainView) loadPage(page int) {
 			}
 		})
 	}()
+}
+
+// updateSignedOut shows or hides the banner about signed-out accounts.
+func (m *mainView) updateSignedOut() {
+	if m.signedOut == nil {
+		return
+	}
+	text, button := m.a.signedOutBanner()
+	if text == "" {
+		m.signedOut.SetRevealed(false)
+		return
+	}
+	m.signedOut.SetTitle(text)
+	m.signedOut.SetButtonLabel(button)
+	m.signedOut.SetRevealed(true)
+}
+
+// updateUnsaved shows or hides the banner about a session the keyring refused.
+func (m *mainView) updateUnsaved() {
+	if m.unsaved != nil {
+		m.unsaved.SetRevealed(m.a.unsavedShown() != nil)
+	}
 }
 
 // syncOnline hides the offline banner once an IMAP account that started

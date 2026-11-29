@@ -45,6 +45,8 @@ type session struct {
 	events     bool
 	recovering bool
 	unread     int
+	// The user was told that the session could not be saved to the keyring.
+	saveWarned bool
 
 	// New messages hidden until the spam filter has judged them. Written on
 	// the event goroutine, read by the UI, hence the mutex.
@@ -148,7 +150,19 @@ type App struct {
 
 	mv *mainView
 
-	sessions      []*session
+	sessions []*session
+	// Accounts of cfg.Accounts that are not open (dormant.go).
+	dormant []*dormant
+	// Accounts still being opened at startup, and the saved active one.
+	resuming     int
+	resumeActive string
+	// None of the accounts has a saved login: the secret manager was changed.
+	keyringReplaced bool
+	// What was shown before a login or a signed-out account's page, to go back
+	// to; loginFor is the signed-out account the page on screen is about.
+	returnTo mailbox.Account
+	loginFor string
+
 	pendingMailto []string
 	notified      map[string]notifiedMsg // message ID -> account, for notification clicks
 	background    bool                   // started with --background: no window at first
@@ -209,6 +223,16 @@ func Run(cfg config.Config) int {
 			a.ollama.Stop()
 		}
 		for _, s := range a.sessions {
+			// A session the keyring refused earlier: one last try, so the newest
+			// refresh token is not lost. Bounded, a locked keyring may ask.
+			if p := mailbox.AsProton(s.acc); p != nil && p.SaveError() != nil {
+				done := make(chan struct{})
+				go func() { _ = p.RetrySave(); close(done) }()
+				select {
+				case <-done:
+				case <-time.After(3 * time.Second):
+				}
+			}
 			s.acc.Close()
 		}
 	})
@@ -251,6 +275,13 @@ func (a *App) activate() {
 				a.mv.scheduleRefresh()
 			}
 		})
+	})
+	// The network came back: signed-out accounts that were only unreachable
+	// try again at once.
+	a.mgr.AddStatusObserver(func(st proton.Status) {
+		if st == proton.StatusUp {
+			ui(a.retryAllDormant)
+		}
 	})
 
 	loadAppCSS()
@@ -307,6 +338,7 @@ func (a *App) activate() {
 	go a.precomputeLoop()
 	go a.outboxLoop()
 	go a.autoEmptyLoop()
+	go a.saveWatchLoop()
 }
 
 // watchUpgrade notices that the package was updated while Klient runs (the
@@ -341,8 +373,12 @@ func (a *App) restartApp() {
 }
 
 // resumeAll restores every saved account; the active one is shown as soon as
-// it is ready.
+// it is ready. An account that cannot be opened becomes a signed-out account
+// (dormant.go) instead of dropping out of the list.
 func (a *App) resumeAll() {
+	// Which program answers for the keyring, for the log: a different one than
+	// at the last start explains accounts that are signed out.
+	go func() { log.Printf("secret service provider: %s", secrets.ProviderOwner()) }()
 	if name, err := secrets.MigrateLegacySession(); err == nil && name != "" && !slices.Contains(a.cfg.Accounts, name) {
 		ui(func() {
 			a.cfg.Accounts = append(a.cfg.Accounts, name)
@@ -353,87 +389,23 @@ func (a *App) resumeAll() {
 		})
 	}
 	names := make(chan []string)
-	ui(func() { names <- append([]string{}, a.cfg.Accounts...) })
+	ui(func() {
+		accounts := append([]string{}, a.cfg.Accounts...)
+		a.resuming = len(accounts)
+		a.resumeActive = a.cfg.ActiveAccount
+		if !slices.Contains(accounts, a.resumeActive) && len(accounts) > 0 {
+			a.resumeActive = accounts[0]
+		}
+		names <- accounts
+	})
 	accounts := <-names
 	if len(accounts) == 0 {
 		ui(func() { a.showLogin("", "") })
 		return
 	}
-	active := a.cfg.ActiveAccount
-	if !slices.Contains(accounts, active) {
-		active = accounts[0]
-	}
 	for _, name := range accounts {
-		if strings.HasPrefix(name, "imap:") {
-			go a.resumeIMAP(name, name == active)
-			continue
-		}
-		go func(name string) {
-			s, err := secrets.LoadProtonSession(name)
-			if err != nil {
-				ui(func() { a.showLogin(i18n.T("The system keyring is not available: ")+err.Error(), name) })
-				return
-			}
-			if s == nil {
-				ui(func() {
-					if name == active {
-						a.showLogin("", name)
-					}
-				})
-				return
-			}
-			ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
-			defer cancel()
-			acc, err := protonmail.Resume(ctx, a.mgr, s)
-			ui(func() {
-				if err != nil {
-					if name == active || len(a.sessions) == 0 {
-						a.showLogin(fmt.Sprintf(i18n.T("The session has expired; please log in again. (%s)"), err.Error()), name)
-					} else {
-						a.toast(fmt.Sprintf(i18n.T("Account %s: the session has expired; please log in again"), name))
-					}
-					return
-				}
-				box := mailbox.Proton(acc)
-				a.addSession(box)
-				if name == active || a.acc == nil {
-					a.switchAccount(box)
-				}
-			})
-		}(name)
+		go a.resumeAccount(name)
 	}
-}
-
-// resumeIMAP opens a saved IMAP/SMTP account (off the UI thread).
-func (a *App) resumeIMAP(id string, active bool) {
-	ctx, cancel := context.WithTimeout(a.ctx, 60*time.Second)
-	defer cancel()
-	acc, set, err := a.openIMAP(ctx, id)
-	ui(func() {
-		if err != nil {
-			label := strings.TrimPrefix(id, "imap:")
-			if errors.Is(err, imapmail.ErrAuth) {
-				a.toastWithAction(fmt.Sprintf(i18n.T("Account %s: the server rejected the password"), label), i18n.T("Enter Password"), func() { a.imapLogin(set) })
-			} else if ce := certError(err); ce != nil {
-				a.toastWithAction(fmt.Sprintf(i18n.T("Account %s: the server certificate is not trusted"), label), i18n.T("Show Certificate"), func() {
-					a.askTrustCert(a.win, ce, func() {
-						a.trustCert(id, ce)
-						go a.resumeIMAP(id, active)
-					})
-				})
-			} else {
-				a.toast(fmt.Sprintf(i18n.T("Account %s could not be opened: %s"), label, err.Error()))
-			}
-			if active && len(a.sessions) == 0 {
-				a.showLogin("", "")
-			}
-			return
-		}
-		a.addSession(acc)
-		if active || a.acc == nil {
-			a.switchAccount(acc)
-		}
-	})
 }
 
 func (a *App) initAI() {
@@ -649,6 +621,9 @@ func (a *App) addSession(acc mailbox.Account) *session {
 			break
 		}
 	}
+	// Open now: no longer signed out.
+	a.clearDormant(acc.Username())
+	a.rememberAccount(acc)
 	s := &session{acc: acc}
 	a.sessions = append(a.sessions, s)
 	// Keep the sidebar order of the config.
@@ -677,11 +652,14 @@ func (a *App) addSession(acc mailbox.Account) *session {
 }
 
 func (a *App) onLoggedIn(acc mailbox.Account) {
+	// A signed-out account that is logged in again keeps its place.
+	a.adoptDormant(acc)
 	if !slices.ContainsFunc(a.cfg.Accounts, func(n string) bool { return strings.EqualFold(n, acc.Username()) }) {
 		a.cfg.Accounts = append(a.cfg.Accounts, acc.Username())
 	}
 	a.addSession(acc)
 	a.switchAccount(acc)
+	a.warnUnsaved(acc)
 	if !a.ai.HasAssistant() && !a.ai.HasSpam() {
 		a.toastWithAction(i18n.T("AI is not set up – choose local AI or enter an API key"), i18n.T("Set Up"), a.openPreferences)
 	}
@@ -690,6 +668,7 @@ func (a *App) onLoggedIn(acc mailbox.Account) {
 // switchAccount shows acc in the window.
 func (a *App) switchAccount(acc mailbox.Account) {
 	a.acc = acc
+	a.loginFor = ""
 	if a.cfg.ActiveAccount != acc.Username() {
 		a.cfg.ActiveAccount = acc.Username()
 		a.saveConfig()
@@ -758,10 +737,17 @@ func (a *App) recoverSession(s *session) {
 				return
 			}
 			a.removeSession(s)
-			msg := i18n.T("The Proton session has ended (for example after logging out on the web or in another app). Please log in again.")
+			// The account stays in the list, signed out, whatever else is shown.
+			why := reasonSessionEnded
+			if protonmail.ClassifyResume(err) == protonmail.ResumeUnreachable {
+				why = reasonUnreachable // a failed try, not a verdict of the server
+			}
+			d := &dormant{id: old.Username(), reason: why, detail: err.Error(), err: err,
+				info: config.AccountInfo{Kind: string(old.Kind()), Email: old.Email(), Name: old.DisplayName(), UserID: old.UserID()}}
+			a.markDormant(d)
 			if a.acc == old || a.acc == nil {
 				a.acc = nil
-				a.showLogin(msg, old.Username())
+				a.activateDormant(d)
 			} else {
 				a.toast(fmt.Sprintf(i18n.T("Account %s: the session has ended; please log in again"), old.Email()))
 			}
@@ -1190,17 +1176,15 @@ func (a *App) confirmLogout() {
 		}
 		a.cfg.Accounts = slices.DeleteFunc(a.cfg.Accounts, func(n string) bool { return n == acc.Username() })
 		a.cfg.MailServers = slices.DeleteFunc(a.cfg.MailServers, func(m config.MailServer) bool { return m.ID() == acc.Username() })
+		delete(a.cfg.AccountInfo, acc.Username())
 		a.saveConfig()
 		a.acc = nil
 		a.showStatus(i18n.T("Logging out…"))
 		go func() {
 			err := acc.Logout(context.Background())
 			ui(func() {
-				if len(a.sessions) > 0 {
-					a.switchAccount(a.sessions[0].acc)
-				} else {
-					a.showLogin("", "")
-				}
+				// Another open account, or a signed-out one, or the login form.
+				a.showFallback()
 				if err != nil {
 					a.toast(i18n.T("Logging out on the server failed: ") + err.Error())
 				}

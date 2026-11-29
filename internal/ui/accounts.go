@@ -23,6 +23,9 @@ func (m *mainView) accountSwitcher() gtk.Widgetter {
 	if m.a.isUnified() {
 		n := len(m.a.sessions)
 		sub = fmt.Sprintf(i18n.N("%d account", "%d accounts", n), n)
+		if out := len(m.a.dormant); out > 0 {
+			sub += " · " + fmt.Sprintf(i18n.T("%d signed out"), out)
+		}
 	}
 	title := adw.NewWindowTitle(m.a.acc.DisplayName(), sub)
 	box := gtk.NewBox(gtk.OrientationHorizontal, 6)
@@ -92,6 +95,11 @@ func (m *mainView) accountPopover() *gtk.Popover {
 		})
 		box.Append(b)
 	}
+	// Accounts that are signed out stay in the list: choosing one signs it in
+	// again, the trash button removes it.
+	for _, d := range m.a.dormant {
+		box.Append(m.dormantRow(pop, d))
+	}
 	box.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 	add := gtk.NewButton()
 	add.AddCSSClass("flat")
@@ -109,7 +117,60 @@ func (m *mainView) accountPopover() *gtk.Popover {
 	return pop
 }
 
-// updateAccountBadges marks the switcher when another account has unread mail.
+// dormantRow is the row of a signed-out account in the account list.
+func (m *mainView) dormantRow(pop *gtk.Popover, d *dormant) gtk.Widgetter {
+	line := gtk.NewBox(gtk.OrientationHorizontal, 0)
+	b := gtk.NewButton()
+	b.AddCSSClass("flat")
+	b.SetHExpand(true)
+	row := gtk.NewBox(gtk.OrientationHorizontal, 10)
+	av := gtk.NewOverlay()
+	avatar := adw.NewAvatar(32, d.title(), true)
+	avatar.SetOpacity(0.5) // not open
+	av.SetChild(avatar)
+	logo := providerLogo(d.kind(), 16)
+	logo.SetHAlign(gtk.AlignEnd)
+	logo.SetVAlign(gtk.AlignEnd)
+	logo.AddCSSClass("provider-badge")
+	av.AddOverlay(logo)
+	row.Append(av)
+	texts := gtk.NewBox(gtk.OrientationVertical, 0)
+	name := gtk.NewLabel(d.title())
+	name.SetXAlign(0)
+	name.AddCSSClass("heading")
+	name.SetEllipsize(pango.EllipsizeEnd)
+	status := gtk.NewLabel(rowStatus(d))
+	status.SetXAlign(0)
+	status.AddCSSClass("caption")
+	status.AddCSSClass("warning")
+	status.SetEllipsize(pango.EllipsizeEnd)
+	texts.Append(name)
+	texts.Append(status)
+	texts.SetHExpand(true)
+	row.Append(texts)
+	row.Append(gtk.NewImageFromIconName("dialog-warning-symbolic"))
+	b.SetChild(row)
+	b.SetTooltipText(m.a.dormantMessage(d))
+	b.ConnectClicked(func() {
+		pop.Popdown()
+		m.a.restoreUnified = false
+		m.a.activateDormant(d)
+	})
+	remove := gtk.NewButtonFromIconName("user-trash-symbolic")
+	remove.AddCSSClass("flat")
+	remove.SetVAlign(gtk.AlignCenter)
+	remove.SetTooltipText(i18n.T("Remove This Account"))
+	remove.ConnectClicked(func() {
+		pop.Popdown()
+		m.a.confirmRemoveDormant(d)
+	})
+	line.Append(b)
+	line.Append(remove)
+	return line
+}
+
+// updateAccountBadges marks the switcher when another account has unread mail
+// (a red dot) or an account is signed out (an amber one).
 func (m *mainView) updateAccountBadges() {
 	if m.accountBtn == nil {
 		return
@@ -120,13 +181,20 @@ func (m *mainView) updateAccountBadges() {
 			others += s.unread
 		}
 	}
+	tip := i18n.T("Accounts")
 	if others > 0 {
 		m.accountBtn.AddCSSClass("accounts-unread")
-		m.accountBtn.SetTooltipText(fmt.Sprintf(i18n.T("Accounts – %s in the other accounts"), unreadText(others)))
+		tip = fmt.Sprintf(i18n.T("Accounts – %s in the other accounts"), unreadText(others))
 	} else {
 		m.accountBtn.RemoveCSSClass("accounts-unread")
-		m.accountBtn.SetTooltipText(i18n.T("Accounts"))
 	}
+	if n := len(m.a.dormant); n > 0 {
+		m.accountBtn.AddCSSClass("accounts-attention")
+		tip += "\n" + fmt.Sprintf(i18n.N("%d account is signed out", "%d accounts are signed out", n), n)
+	} else {
+		m.accountBtn.RemoveCSSClass("accounts-attention")
+	}
+	m.accountBtn.SetTooltipText(tip)
 }
 
 // ---- Drag and drop ---------------------------------------------------------------

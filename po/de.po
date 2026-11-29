@@ -837,10 +837,6 @@ msgid "Account %s: the session has ended; please log in again"
 msgstr "Konto %s: Die Sitzung wurde beendet; bitte melden Sie sich erneut an"
 
 #: internal/ui/app.go
-msgid "Account %s: the session has expired; please log in again"
-msgstr "Konto %s: Die Sitzung ist abgelaufen; bitte melden Sie sich erneut an"
-
-#: internal/ui/app.go
 msgid "Apply Rules to the Inbox"
 msgstr "Regeln auf den Posteingang anwenden"
 
@@ -971,10 +967,6 @@ msgstr "Die KI hat in den Spam verschoben: %s"
 #: internal/ui/app.go
 msgid "The Proton session has ended (for example after logging out on the web or in another app). Please log in again."
 msgstr "Die Proton-Sitzung wurde beendet (zum Beispiel nach einer Abmeldung im Web oder in einer anderen App). Bitte melden Sie sich erneut an."
-
-#: internal/ui/app.go
-msgid "The session has expired; please log in again. (%s)"
-msgstr "Die Sitzung ist abgelaufen; bitte melden Sie sich erneut an. (%s)"
 
 #: internal/ui/app.go
 msgid "The session will be ended on the server and removed from the keyring, and the offline cache of this account will be deleted."
@@ -3533,10 +3525,6 @@ msgstr "der Server hat kein Zertifikat gesendet"
 msgid "Account %s: the server certificate is not trusted"
 msgstr "Konto %s: Das Zertifikat des Servers ist nicht vertrauenswürdig"
 
-#: internal/ui/app.go
-msgid "Show Certificate"
-msgstr "Zertifikat anzeigen"
-
 #: internal/ui/certtrust.go
 msgid "Untrusted Certificate"
 msgstr "Nicht vertrauenswürdiges Zertifikat"
@@ -4495,3 +4483,131 @@ msgstr "Dunkle Nachrichten im dunklen Stil"
 
 msgid "Messages designed with a light background are shown in dark colors. Each message can still be shown in its original colors."
 msgstr "Nachrichten mit hellem Hintergrund werden in dunklen Farben angezeigt. Jede Nachricht lässt sich trotzdem in ihren Originalfarben anzeigen."
+
+#: internal/ui/accounts.go
+msgid "%d signed out"
+msgstr "%d abgemeldet"
+
+#: internal/ui/accounts.go internal/ui/dormant.go
+msgid "Remove This Account"
+msgstr "Dieses Konto entfernen"
+
+#: internal/ui/accounts.go internal/ui/dormant.go
+msgid "%d account is signed out"
+msgid_plural "%d accounts are signed out"
+msgstr[0] "%d Konto ist abgemeldet"
+msgstr[1] "%d Konten sind abgemeldet"
+
+#: internal/ui/addaccount.go
+msgid "You will have to enter it again after restarting."
+msgstr "Nach einem Neustart müssen Sie es erneut eingeben."
+
+#: internal/ui/dormant.go
+msgid "This is a demo: there is nothing to log in to."
+msgstr "Dies ist eine Demo: Es gibt nichts, wobei man sich anmelden könnte."
+
+#: internal/ui/dormant.go
+msgid "Waiting for the keyring…"
+msgstr "Warten auf den Schlüsselbund …"
+
+#: internal/ui/dormant.go
+msgid "The secret manager seems to have changed or been reset: none of your accounts has a saved login in the keyring. Log in to each account again."
+msgstr "Die Passwortverwaltung wurde offenbar gewechselt oder zurückgesetzt: Für keines Ihrer Konten ist im Schlüsselbund eine Anmeldung gespeichert. Melden Sie sich bei jedem Konto erneut an."
+
+#: internal/ui/dormant.go
+msgid "The system keyring has no saved login for this account, for example after a change of the secret manager or a reset of the keyring. Please log in again."
+msgstr "Im Schlüsselbund des Systems ist für dieses Konto keine Anmeldung gespeichert, zum Beispiel nach dem Wechsel der Passwortverwaltung oder dem Zurücksetzen des Schlüsselbunds. Bitte melden Sie sich erneut an."
+
+#: internal/ui/dormant.go
+msgid "The mailbox keys could not be unlocked. Please log in again, and enter the mailbox password if your account has one."
+msgstr "Die Postfachschlüssel konnten nicht entsperrt werden. Bitte melden Sie sich erneut an und geben Sie das Postfach-Passwort ein, falls Ihr Konto eines hat."
+
+#: internal/ui/dormant.go
+msgid "Klient cannot reach the server right now and will try again by itself."
+msgstr "Klient kann den Server gerade nicht erreichen und versucht es von selbst erneut."
+
+#: internal/ui/dormant.go
+msgid "No password is saved for this account. Please enter it again."
+msgstr "Für dieses Konto ist kein Passwort gespeichert. Bitte geben Sie es erneut ein."
+
+#: internal/ui/dormant.go
+msgid "Keyring not available – click to retry"
+msgstr "Schlüsselbund nicht verfügbar – klicken, um es erneut zu versuchen"
+
+#: internal/ui/dormant.go
+msgid "Signed out – click to log in"
+msgstr "Abgemeldet – klicken, um sich anzumelden"
+
+#: internal/ui/dormant.go
+msgid "Cannot connect – click to retry"
+msgstr "Verbindung nicht möglich – klicken, um es erneut zu versuchen"
+
+#: internal/ui/dormant.go
+msgid "The secret manager changed or was reset. Log in to your accounts again."
+msgstr "Die Passwortverwaltung wurde gewechselt oder zurückgesetzt. Melden Sie sich bei Ihren Konten erneut an."
+
+#: internal/ui/dormant.go
+msgid "%s is signed out"
+msgstr "Konto %s ist abgemeldet"
+
+#: internal/ui/dormant.go
+msgid "%s cannot connect"
+msgstr "Konto %s kann keine Verbindung herstellen"
+
+#: internal/ui/dormant.go
+msgid "Log In with Password"
+msgstr "Mit Passwort anmelden"
+
+#: internal/ui/dormant.go
+msgid "Other signed-out accounts"
+msgstr "Weitere abgemeldete Konten"
+
+#: internal/ui/dormant.go
+msgid "The account is removed from Klient, together with its saved password and its offline cache on this computer. Mail on the server is not touched. If you created an app password for Klient, you can delete it at your mail provider."
+msgstr "Das Konto wird aus Klient entfernt, zusammen mit dem gespeicherten Passwort und dem Offline-Cache auf diesem Computer. Die E-Mails auf dem Server bleiben unberührt. Falls Sie für Klient ein App-Passwort erstellt haben, können Sie es bei Ihrem E-Mail-Anbieter löschen."
+
+#: internal/ui/dormant.go
+msgid "The account is removed from Klient, together with its saved login and its offline cache on this computer. Klient also tries to end the session on Proton's server; if that is not possible now, you can end it in your Proton account settings. Mail on the server is not touched."
+msgstr "Das Konto wird aus Klient entfernt, zusammen mit der gespeicherten Anmeldung und dem Offline-Cache auf diesem Computer. Klient versucht außerdem, die Sitzung auf dem Proton-Server zu beenden; falls das jetzt nicht möglich ist, können Sie sie in den Einstellungen Ihres Proton-Kontos beenden. Die E-Mails auf dem Server bleiben unberührt."
+
+#: internal/ui/dormant.go
+msgid "%d message waiting to be sent will be deleted with it."
+msgid_plural "%d messages waiting to be sent will be deleted with it."
+msgstr[0] "%d Nachricht, die noch gesendet werden soll, wird mit dem Konto gelöscht."
+msgstr[1] "%d Nachrichten, die noch gesendet werden sollen, werden mit dem Konto gelöscht."
+
+#: internal/ui/dormant.go
+msgid "Messages waiting to be sent from this account, if there are any, will be deleted with it."
+msgstr "Nachrichten dieses Kontos, die noch gesendet werden sollen, werden – falls es welche gibt – mit dem Konto gelöscht."
+
+#: internal/ui/dormant.go
+msgid "Remove %s?"
+msgstr "Konto %s entfernen?"
+
+#: internal/ui/dormant.go
+msgid "The account was removed, but the keyring reported: "
+msgstr "Das Konto wurde entfernt, aber der Schlüsselbund meldete: "
+
+#: internal/ui/dormant.go
+msgid "The account was removed, but its session could not be ended on Proton's server. You can end it in your Proton account settings."
+msgstr "Das Konto wurde entfernt, aber seine Sitzung konnte auf dem Proton-Server nicht beendet werden. Sie können sie in den Einstellungen Ihres Proton-Kontos beenden."
+
+#: internal/ui/dormant.go
+msgid "The session was saved to the keyring."
+msgstr "Die Sitzung wurde im Schlüsselbund gespeichert."
+
+#: internal/ui/dormant.go
+msgid "The session cannot be saved to the keyring; you will have to log in again after restarting."
+msgstr "Die Sitzung kann nicht im Schlüsselbund gespeichert werden; nach einem Neustart müssen Sie sich erneut anmelden."
+
+#: internal/ui/login.go
+msgid "Log In Again"
+msgstr "Erneut anmelden"
+
+#: internal/ui/mainview.go
+msgid "Signed in, but the session cannot be saved to the keyring. You will have to log in again after restarting."
+msgstr "Angemeldet, aber die Sitzung kann nicht im Schlüsselbund gespeichert werden. Nach einem Neustart müssen Sie sich erneut anmelden."
+
+#: internal/ui/mainview.go
+msgid "Retry Saving"
+msgstr "Erneut speichern"

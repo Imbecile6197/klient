@@ -28,10 +28,11 @@ rm -f build/arch/*.pkg.tar.zst
 # make $GOROOT/src a symlink into /usr/share, which would dangle inside the
 # container when only $GOROOT is mounted. Copying with -L dereferences such
 # symlinks so /goroot has a complete src/ tree.
-GOROOT_STAGE="$PWD/build/arch/goroot"
-if [[ -d "$GOROOT_STAGE" ]] ; then
-	rm -rf "$GOROOT_STAGE"
-fi
+# The name starts with "_" so that `go vet ./...` and `go test ./...` skip the
+# copy (it holds thousands of Go files), and it is removed when the script ends.
+GOROOT_STAGE="$PWD/build/arch/_goroot"
+rm -rf "$GOROOT_STAGE"
+trap 'rm -rf "$GOROOT_STAGE"' EXIT
 mkdir -p "$GOROOT_STAGE"
 cp -aL "$GOROOT"/. "$GOROOT_STAGE"/
 chmod -R u+w "$GOROOT_STAGE"

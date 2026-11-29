@@ -394,6 +394,11 @@ packaging/deb.sh 0.7.3   # Ubuntu package, built in a podman container</code></p
   <h3 id="all-accounts">All accounts together</h3>
   <p>With two or more accounts, the account switcher offers <b>All Accounts</b>: the Inbox, Starred, Sent, Archive, Spam and Trash of every account in one list, sorted by time. Each message shows the address of its account, and everything you do with it – reading, replying, moving, deleting – happens in that account; a reply is written from it. A new message is written from the first account. Labels, snoozing, contacts and account settings stay in the individual accounts. Klient remembers the view for the next start.</p>
 
+  <h3 id="signed-out">Signed-out accounts</h3>
+  <p>An account whose saved login is missing or no longer accepted stays in the account switcher, dimmed and marked <b>Signed out</b>, and a banner over the message list says so. This happens, for example, after you change the secret manager (GNOME Keyring, KeePassXC…) or reset the keyring, or after you end the session on the Proton website. If Klient starts before the network is up, the account only says <b>Cannot connect</b> and Klient tries again by itself.</p>
+  <p>Click the account to sign in again. A Proton account shows the login form with your username filled in, an IMAP account asks for the password. The account returns to its place in the list, and <b>Back</b> returns to the account you came from.</p>
+  <p>The trash button in the list, or <b>Remove This Account</b> on the login page, removes the account from Klient without logging in: its saved login, its offline cache and its entry in the settings are deleted, and Klient asks Proton to end the session. Messages waiting in the outbox of that account are deleted with it. Mail on the server is not touched.</p>
+  <p>If the keyring cannot save a login, Klient still lets you in, but warns you that you will have to log in again after restarting.</p>
   <h3>Proton Mail</h3>
   <p>Klient logs in directly through the Proton API, including two-factor authentication and two-password mode. The password is not stored – only the session token and a derived key for unlocking the mailbox stay in the GNOME keyring.</p>
 

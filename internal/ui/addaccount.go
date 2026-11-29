@@ -320,14 +320,16 @@ func (a *App) imapLogin(prefill config.MailServer) {
 						}
 						return
 					}
-					if err := secrets.SaveMailPassword(s.ID(), password); err != nil {
-						acc.Close()
-						toasts.AddToast(newToast(i18n.T("The password cannot be saved to the keyring: ") + err.Error()))
-						return
-					}
+					// A keyring that refuses the password does not stop the
+					// login: the account works now, and asks for the password
+					// again after a restart, which the user is told.
+					saveErr := secrets.SaveMailPassword(s.ID(), password)
 					a.saveMailServer(s)
 					d.Close()
 					a.onLoggedIn(acc)
+					if saveErr != nil {
+						a.toast(i18n.T("The password cannot be saved to the keyring: ") + saveErr.Error() + "\n" + i18n.T("You will have to enter it again after restarting."))
+					}
 				})
 			}()
 		})
@@ -366,26 +368,6 @@ func (a *App) mailServer(id string) (config.MailServer, bool) {
 		}
 	}
 	return config.MailServer{}, false
-}
-
-// openIMAP resumes a saved IMAP account (runs off the UI thread).
-func (a *App) openIMAP(ctx context.Context, id string) (mailbox.Account, config.MailServer, error) {
-	s, ok := a.mailServerSync(id)
-	if !ok {
-		return nil, s, fmt.Errorf(i18n.T("the settings of account %s are missing"), strings.TrimPrefix(id, "imap:"))
-	}
-	pw, err := secrets.LoadMailPassword(id)
-	if err != nil {
-		return nil, s, err
-	}
-	if pw == "" {
-		return nil, s, imapmail.ErrAuth
-	}
-	acc, err := imapmail.Open(ctx, s, pw)
-	if err != nil {
-		return nil, s, err
-	}
-	return acc, s, nil
 }
 
 // mailServerSync reads the config from a goroutine.

@@ -7,8 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
+	"net"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -134,7 +135,13 @@ func Resume(ctx context.Context, mgr *proton.Manager, s *secrets.ProtonSession) 
 		if !IsOffline(err) || s.UserID == "" {
 			return nil, err
 		}
-		return resumeOffline(mgr, s, keyPass)
+		acc, cerr := resumeOffline(mgr, s, keyPass)
+		if cerr != nil {
+			// Still "unreachable" for the caller: nothing is wrong with the
+			// session, there is just no network and no usable cache.
+			return nil, fmt.Errorf("%w (and it cannot start from the offline cache: %v)", err, cerr)
+		}
+		return acc, nil
 	}
 	acc := &Account{client: c, username: s.Username, keyPass: keyPass, mgr: mgr}
 	user, err := c.GetUser(ctx)
@@ -158,6 +165,8 @@ type Account struct {
 	cache    *cache.Cache // nil if the cache could not be opened
 	offline  bool         // started without network
 	refresh  string       // current refresh token (rotates on every refresh)
+	uid      string       // current session UID
+	saveErr  error        // last error of saving the session to the keyring
 
 	mu     sync.RWMutex
 	user   proton.User
@@ -193,7 +202,7 @@ func (a *Account) unlock(ctx context.Context, user proton.User) error {
 func (a *Account) unlockKeys(user proton.User, addrs []proton.Address) error {
 	userKR, err := user.Keys.Unlock(a.keyPass, nil)
 	if err != nil {
-		return fmt.Errorf(i18n.T("could not unlock the keys (wrong mailbox password?): %w"), err)
+		return &keysError{fmt.Errorf(i18n.T("could not unlock the keys (wrong mailbox password?): %w"), err)}
 	}
 	addrKRs := map[string]*crypto.KeyRing{}
 	for _, addr := range addrs {
@@ -202,7 +211,7 @@ func (a *Account) unlockKeys(user proton.User, addrs []proton.Address) error {
 		}
 	}
 	if len(addrKRs) == 0 {
-		return errors.New(i18n.T("could not unlock any address key"))
+		return &keysError{errors.New(i18n.T("could not unlock any address key"))}
 	}
 	a.mu.Lock()
 	a.user, a.addrs, a.userKR, a.addrKRs = user, addrs, userKR, addrKRs
@@ -223,18 +232,51 @@ func (a *Account) RefreshToken() string {
 // on the web).
 func (a *Account) OnDeauth(f func()) { a.client.AddDeauthHandler(f) }
 
+// persist remembers the session (it rotates on every refresh) and saves it to
+// the keyring.
 func (a *Account) persist(uid, refresh string) {
 	a.mu.Lock()
-	a.refresh = refresh
+	a.uid, a.refresh = uid, refresh
 	a.mu.Unlock()
-	_ = secrets.SaveProtonSession(secrets.ProtonSession{
+	_ = a.saveSession()
+}
+
+// saveSession writes the current session to the keyring. Proton refresh
+// tokens are single use: if this fails, the keyring keeps an old token that the
+// server no longer accepts, and the next start needs a new login. So the error
+// is kept (SaveError) and logged, and RetrySave can try again.
+func (a *Account) saveSession() error {
+	a.mu.RLock()
+	uid, refresh := a.uid, a.refresh
+	a.mu.RUnlock()
+	err := secrets.SaveProtonSession(secrets.ProtonSession{
 		Username:     a.username,
 		UserID:       a.userID,
 		UID:          uid,
 		RefreshToken: refresh,
 		KeyPass:      secrets.EncodeKeyPass(a.keyPass),
 	})
+	a.mu.Lock()
+	a.saveErr = err
+	a.mu.Unlock()
+	if err != nil {
+		log.Printf("proton %s: the session could not be saved to the keyring: %v", a.username, err)
+	}
+	return err
 }
+
+// SaveError is the error of the last attempt to save the session to the
+// keyring, nil when it was saved. With an error the account works now, but
+// the next start will ask for the password again.
+func (a *Account) SaveError() error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.saveErr
+}
+
+// RetrySave tries again to save the current session to the keyring (for
+// example after the user unlocked it or started a secret manager).
+func (a *Account) RetrySave() error { return a.saveSession() }
 
 // Logout revokes the session on the server and forgets it locally.
 func (a *Account) Logout(ctx context.Context) error {
@@ -248,16 +290,12 @@ func (a *Account) Logout(ctx context.Context) error {
 		kr.ClearPrivateParams()
 	}
 	a.mu.Unlock()
-	if e := secrets.DeleteProtonSession(a.username); e != nil && err == nil {
-		err = e
-	}
-	// Leave nothing behind: the cache file and its key.
+	// Leave nothing behind: the session, the cache file and its key.
 	if a.cache != nil {
 		a.cache.Close()
-		_ = os.Remove(cachePath(a.userID))
-		_ = os.Remove(cachePath(a.userID) + "-wal")
-		_ = os.Remove(cachePath(a.userID) + "-shm")
-		secrets.DeleteCacheKey(a.userID)
+	}
+	if e := ForgetLocal(a.username, a.userID); e != nil && err == nil {
+		err = e
 	}
 	return err
 }
@@ -348,25 +386,39 @@ func apiErr(prefix string, err error) error {
 }
 
 // IsOffline reports whether err means the Proton API was unreachable.
+//
+// Requests of a logged-in client report that as a *proton.NetError. The
+// refresh that resumes a saved session at startup is made by the manager and
+// returns the transport error as it is (connection refused, no route to host,
+// DNS failure). That is what Klient sees when it starts before the network is
+// up, and it must not be mistaken for a session that has ended.
 func IsOffline(err error) bool {
 	var ne *proton.NetError
-	return errors.As(err, &ne)
+	if errors.As(err, &ne) {
+		return true
+	}
+	var op *net.OpError
+	var dns *net.DNSError
+	return errors.As(err, &op) || errors.As(err, &dns)
 }
 
 func cachePath(userID string) string {
 	return filepath.Join(config.DataDir(), "cache", userID+".db")
 }
 
+// CacheFile is the offline cache file of a Proton user.
+func CacheFile(userID string) string { return cachePath(userID) }
+
 func (a *Account) openCache(userID string) {
 	a.userID = userID
 	if a.cache != nil || userID == "" {
 		return
 	}
-	key, err := secrets.CacheKey(userID)
+	key, created, err := secrets.NewCacheKey(userID)
 	if err != nil {
 		return
 	}
-	if c, err := cache.Open(cachePath(userID), key); err == nil {
+	if c, err := cache.OpenOrReset(cachePath(userID), key, created); err == nil {
 		a.cache = c
 	}
 }
@@ -391,7 +443,7 @@ func resumeOffline(mgr *proton.Manager, s *secrets.ProtonSession, keyPass []byte
 		return nil, err
 	}
 	acc.offline = true
-	acc.refresh = s.RefreshToken
+	acc.uid, acc.refresh = s.UID, s.RefreshToken
 	acc.client.AddAuthHandler(func(au proton.Auth) { acc.persist(au.UID, au.RefreshToken) })
 	return acc, nil
 }

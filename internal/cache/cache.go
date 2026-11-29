@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,6 +78,31 @@ func Open(path string, key []byte) (*Cache, error) {
 }
 
 func (c *Cache) Close() error { return c.db.Close() }
+
+// OpenOrReset is Open for a key that may have just been created
+// (keyCreated, see secrets.NewCacheKey). A cache file that already exists was
+// then sealed with an older key that is gone, for example after a change of
+// the secret manager. Its records can never be read again, and unreadable
+// rows would only pile up unseen, so it is deleted and the cache starts empty.
+func OpenOrReset(path string, key []byte, keyCreated bool) (*Cache, error) {
+	if keyCreated {
+		if _, err := os.Stat(path); err == nil {
+			log.Printf("cache: the key of an existing offline cache is gone; starting an empty cache")
+			Remove(path)
+		}
+	}
+	return Open(path, key)
+}
+
+// Remove deletes the cache database at path together with its journal files.
+// A cache that is not there is not an error. Used when the account is
+// removed, and when the key that sealed the cache is gone (its records can
+// no longer be read, so a fresh cache is better than a pile of dead rows).
+func Remove(path string) {
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		_ = os.Remove(path + suffix)
+	}
+}
 
 func (c *Cache) seal(v any) ([]byte, error) {
 	plain, err := json.Marshal(v)

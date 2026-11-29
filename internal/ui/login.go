@@ -18,12 +18,26 @@ import (
 // showLogin shows the login form. username prefills the login name (for an
 // expired session). With other accounts logged in, it has a way back.
 func (a *App) showLogin(errMsg, username string) {
+	// Coming from the mailbox: remember it, so Back returns there.
+	if a.mv != nil {
+		a.returnTo = a.acc
+	}
 	a.mv = nil
+	// Is this the login of a signed-out account?
+	a.loginFor = ""
+	var forDormant *dormant
+	if d := a.dormantOf(username); d != nil && !d.isIMAP() {
+		forDormant = d
+		a.loginFor = d.id
+	}
 	sp := adw.NewStatusPage()
 	sp.SetIconName("mail-unread-symbolic")
 	sp.SetTitle(i18n.T("Proton Mail"))
 	sp.SetDescription(i18n.T("Log in with your Proton account. The password is not stored anywhere; only the session token and a derived mailbox key stay in the system keyring."))
-	if len(a.sessions) > 0 {
+	switch {
+	case forDormant != nil:
+		sp.SetTitle(i18n.T("Log In Again"))
+	case len(a.sessions) > 0:
 		sp.SetTitle(i18n.T("Add a Proton Account"))
 	}
 
@@ -103,13 +117,21 @@ func (a *App) showLogin(errMsg, username string) {
 	other.SetHAlign(gtk.AlignCenter)
 	other.ConnectClicked(a.showAddAccount)
 	box.Append(other)
+	if forDormant != nil {
+		// With no open account there is no account list, so the other
+		// signed-out accounts are offered here, and this one can be removed.
+		a.appendDormantExtras(box, forDormant)
+	}
 
 	tv := adw.NewToolbarView()
 	hb := adw.NewHeaderBar()
 	hb.SetShowTitle(false)
-	if len(a.sessions) > 0 {
+	// Back: to what was shown before. Without an open account it only makes
+	// sense on the form for a new account (not on the form of a signed-out one,
+	// which Back would just show again).
+	if len(a.sessions) > 0 || (len(a.dormant) > 0 && forDormant == nil) {
 		back := gtk.NewButtonWithLabel(i18n.T("Back"))
-		back.ConnectClicked(func() { a.switchAccount(a.sessions[0].acc) })
+		back.ConnectClicked(a.showFallback)
 		hb.PackStart(back)
 	}
 	tv.AddTopBar(hb)

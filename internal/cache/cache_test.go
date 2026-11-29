@@ -68,3 +68,98 @@ func TestCache(t *testing.T) {
 	}
 	c2.Close()
 }
+
+// A cache sealed with a key that is lost cannot be read with a new key; Remove
+// leaves a clean slate and does not mind missing files.
+func TestRemove(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cache.db")
+	oldKey, newKey := make([]byte, 32), make([]byte, 32)
+	rand.Read(oldKey)
+	rand.Read(newKey)
+
+	c, err := Open(path, oldKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Set("user", "alice")
+	c.PutMetadata(proton.MessageMetadata{ID: "1", Time: 1, LabelIDs: []string{"0"}})
+	c.Close()
+
+	// With the new key the old records are dead: not readable, but still there.
+	c, err = Open(path, newKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var user string
+	if c.Get("user", &user) {
+		t.Fatal("a record sealed with another key was readable")
+	}
+	c.Close()
+
+	Remove(path)
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if _, err := os.Stat(path + suffix); err == nil {
+			t.Errorf("%s%s still exists", path, suffix)
+		}
+	}
+	Remove(path) // already gone
+
+	c, err = Open(path, newKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if msgs, _ := c.List("0", 0, 50); len(msgs) != 0 {
+		t.Errorf("a fresh cache holds %d messages", len(msgs))
+	}
+	if n, _ := c.Stats(); n != 0 {
+		t.Errorf("a fresh cache counts %d messages", n)
+	}
+}
+
+func TestOpenOrReset(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "cache.db")
+	oldKey, newKey := make([]byte, 32), make([]byte, 32)
+	rand.Read(oldKey)
+	rand.Read(newKey)
+
+	c, err := Open(path, oldKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Set("user", "alice")
+	c.Close()
+
+	// The key was not created now: the cache is kept, and readable.
+	c, err = OpenOrReset(path, oldKey, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var user string
+	if !c.Get("user", &user) || user != "alice" {
+		t.Fatal("the cache was not kept")
+	}
+	c.Close()
+
+	// A new key with an old cache file: the old records are dropped.
+	c, err = OpenOrReset(path, newKey, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if c.Get("user", &user) {
+		t.Error("a record of the old cache survived")
+	}
+	c.Set("user", "bob")
+	if !c.Get("user", &user) || user != "bob" {
+		t.Error("the new cache does not work")
+	}
+
+	// A new key and no file: nothing to drop.
+	fresh := filepath.Join(t.TempDir(), "other.db")
+	c2, err := OpenOrReset(fresh, newKey, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c2.Close()
+}

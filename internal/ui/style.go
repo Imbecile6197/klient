@@ -98,6 +98,15 @@ const appCSS = `
 .accounts-unread > box {
 	background: radial-gradient(circle at calc(100% - 3px) 3px, #e01b24 3px, transparent 4px);
 }
+/* An account is signed out: an amber dot in the lower corner. */
+.accounts-attention > box {
+	background: radial-gradient(circle at calc(100% - 3px) calc(100% - 3px), #e5a50a 3px, transparent 4px);
+}
+.accounts-unread.accounts-attention > box {
+	background:
+		radial-gradient(circle at calc(100% - 3px) 3px, #e01b24 3px, transparent 4px),
+		radial-gradient(circle at calc(100% - 3px) calc(100% - 3px), #e5a50a 3px, transparent 4px);
+}
 
 .checking-bar {
 	background: color-mix(in srgb, var(--accent-bg-color) 10%, transparent);

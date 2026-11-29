@@ -11,6 +11,7 @@ require (
 	github.com/diamondburned/gotk4-webkitgtk/pkg v0.0.0-20240108031600-dee1973cf440
 	github.com/diamondburned/gotk4/pkg v0.4.1
 	github.com/emersion/go-message v0.18.2
+	github.com/go-resty/resty/v2 v2.17.2
 	github.com/openai/openai-go/v3 v3.66.0
 	github.com/zalando/go-keyring v0.2.8
 	golang.org/x/net v0.59.0
@@ -68,7 +69,6 @@ require (
 	github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6
 	github.com/emersion/go-smtp v0.25.0
 	github.com/emersion/go-vcard v0.0.0-20230331202150-f3d26859ccd3
-	github.com/go-resty/resty/v2 v2.17.2 // indirect
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/golang/groupcache v0.0.0-20210331224755-41bb18bfe9da // indirect
 	github.com/google/go-cmp v0.7.0 // indirect

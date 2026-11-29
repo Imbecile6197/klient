@@ -79,6 +79,11 @@ type Config struct {
 	// "imap:<address>".
 	MailServers []MailServer `json:"mail_servers"`
 
+	// What is known about each account once it was open (key: the entry of
+	// Accounts), so an account that is signed out can still be shown by name
+	// and removed completely. No secrets.
+	AccountInfo map[string]AccountInfo `json:"account_info,omitempty"`
+
 	// Keep running (tray icon, notifications) after the window is closed.
 	RunInBackground bool `json:"run_in_background"`
 	// Autostart remembers the Background portal's answer in a Flatpak,
@@ -157,6 +162,15 @@ type ModelPrice struct {
 	In     float64 `json:"in"`
 	Cached float64 `json:"cached"`
 	Out    float64 `json:"out"`
+}
+
+// AccountInfo is how an account looks in the account list while it is not
+// open. UserID names its offline cache (Proton user ID).
+type AccountInfo struct {
+	Kind   string `json:"kind"` // "proton", "gmail", "seznam", "imap"
+	Email  string `json:"email,omitempty"`
+	Name   string `json:"name,omitempty"`
+	UserID string `json:"user_id,omitempty"`
 }
 
 // MailServer is the configuration of an IMAP/SMTP account.

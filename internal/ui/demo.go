@@ -90,7 +90,13 @@ func (a *App) startDemo() {
 	if os.Getenv("KLIENT_DEMO") == "2" {
 		second := demo.NewSecond()
 		a.cfg.Accounts = append(a.cfg.Accounts, second.Username())
-		a.addSession(second)
+		if os.Getenv("KLIENT_DEMO_DORMANT") != "" {
+			// The second account is signed out, to try and photograph that.
+			a.markDormant(&dormant{id: second.Username(), reason: reasonNotInKeyring,
+				info: config.AccountInfo{Kind: string(second.Kind()), Email: second.Email(), Name: second.DisplayName()}})
+		} else {
+			a.addSession(second)
+		}
 	}
 	if dir := os.Getenv("KLIENT_SCREENSHOTS"); dir != "" {
 		a.demoScreenshots(dir)
@@ -122,11 +128,12 @@ func (a *App) demoScreenshots(dir string) {
 			row.Activate()
 		}
 	}
+	if os.Getenv("KLIENT_DEMO_DORMANT") != "" {
+		a.demoDormantScreenshots(shot)
+		return
+	}
 	var dialog interface{ Close() bool }
-	steps := []struct {
-		wait time.Duration
-		do   func()
-	}{
+	steps := []demoStep{
 		{3 * time.Second, openFirst},
 		{3 * time.Second, func() { shot(a.win, "main") }},
 		{0, func() { a.mv.reply(protonmail.ActionReply) }},
@@ -170,6 +177,17 @@ func (a *App) demoScreenshots(dir string) {
 		{3 * time.Second, func() { shot(a.win, "main-dark") }},
 		{time.Second, func() { a.quit() }},
 	}
+	runDemoSteps(steps)
+}
+
+// demoStep is one step of a screenshot walk: wait, then do.
+type demoStep struct {
+	wait time.Duration
+	do   func()
+}
+
+// runDemoSteps runs the steps one after another on the main loop.
+func runDemoSteps(steps []demoStep) {
 	var run func(i int)
 	run = func(i int) {
 		if i >= len(steps) {
@@ -183,6 +201,22 @@ func (a *App) demoScreenshots(dir string) {
 		})
 	}
 	run(0)
+}
+
+// demoDormantScreenshots shows the second demo account signed out
+// (KLIENT_DEMO=2 KLIENT_DEMO_DORMANT=1): the banner, and the account list.
+func (a *App) demoDormantScreenshots(shot func(gtk.Widgetter, string)) {
+	runDemoSteps([]demoStep{
+		{3 * time.Second, func() { shot(a.win, "signed-out") }},
+		{0, func() { a.mv.accountBtn.Popup() }},
+		{2 * time.Second, func() {
+			if p := a.mv.accountBtn.Popover(); p != nil {
+				shot(p, "signed-out-accounts")
+			}
+			a.mv.accountBtn.Popdown()
+		}},
+		{time.Second, func() { a.quit() }},
+	})
 }
 
 // newestToplevel returns a visible window other than main (e.g. the
