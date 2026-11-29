@@ -4,11 +4,27 @@
 # module cache of the host are mounted read-only, so nothing is downloaded
 # except the container image (and the pacman packages while it is built).
 #
-# Usage: packaging/arch.sh 0.7.3   → build/arch/klient-0.7.3-1-x86_64.pkg.tar.zst
+# Usage: packaging/arch.sh 0.12.6  → build/arch/klient-0.12.6-1-x86_64.pkg.tar.zst
+#        packaging/arch.sh         → lists the released versions (git tags)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-VERSION=${1:?usage: packaging/arch.sh VERSION}
+if [[ $# -lt 1 || $1 == -h || $1 == --help ]]; then
+	{
+		echo "usage: packaging/arch.sh VERSION"
+		echo
+		echo "VERSION is stamped into the package. The package is built from the"
+		echo "checked-out tree: $(git describe --tags --always --dirty 2>/dev/null || echo 'unknown')"
+		echo
+		echo "Released versions (git tags), newest first:"
+		tags=$(git tag --list 'v*' --sort=-v:refname 2>/dev/null | head -n 10 | sed 's/^v/  /' || true)
+		echo "${tags:-  (no tags found)}"
+	} >&2
+	[[ $# -lt 1 ]] && exit 2 || exit 0
+fi
+# Tags are written vX.Y.Z; the version is X.Y.Z (a pkgver, and the version
+# shown in Klient).
+VERSION=${1#v}
 IMAGE=klient-arch-build
 
 # go.mod may require a newer toolchain than the system Go; run from the module
