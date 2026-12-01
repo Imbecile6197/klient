@@ -80,6 +80,11 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{app_id}.meta
 %{_metainfodir}/%{app_id}.metainfo.xml
 
 %changelog
+* Tue Dec 01 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.7-1
+- Translation fixes: the undo-send countdown had a hard-coded Czech word
+  (#8, reported by KaKi87); server fields, contact e-mail field and file
+  names translated; decimal comma in Czech and German
+
 * Sun Nov 15 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.6-1
 - Dark colors for HTML mail in the dark style, with a button for the
   original colors and a switch in Preferences

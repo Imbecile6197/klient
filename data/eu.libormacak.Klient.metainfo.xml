@@ -95,6 +95,13 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.12.7" date="2026-12-01">
+      <description>
+        <p>Translation fixes: the countdown after sending no longer shows a Czech word in English and German, and more of the interface is translated.</p>
+        <p xml:lang="cs">Opravy překladů: odpočet po odeslání už v angličtině a němčině neukazuje české slovo a přeloženo je víc rozhraní.</p>
+        <p xml:lang="de">Korrekturen der Übersetzung: Der Countdown nach dem Senden zeigt auf Englisch und Deutsch kein tschechisches Wort mehr, und mehr von der Oberfläche ist übersetzt.</p>
+      </description>
+    </release>
     <release version="0.12.6" date="2026-11-15">
       <description>
         <p>In the dark style, HTML mail designed for a light background is shown in dark colors, and the Flatpak no longer crashes when the system language is missing from the runtime.</p>
