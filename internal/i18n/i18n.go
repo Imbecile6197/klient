@@ -104,6 +104,16 @@ func Lang() string {
 	return lang
 }
 
+// Decimal writes the decimal point of a formatted number the way the
+// interface language does ("1,5 MB" in Czech and German).
+func Decimal(s string) string {
+	switch Lang() {
+	case "cs", "de":
+		return strings.ReplaceAll(s, ".", ",")
+	}
+	return s
+}
+
 // LanguageName is the English name of the current language, for telling an
 // AI model which language to answer in.
 func LanguageName() string {

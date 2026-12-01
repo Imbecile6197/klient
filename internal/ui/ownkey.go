@@ -251,7 +251,7 @@ func (a *App) ownKeyGroup(d *adw.PreferencesDialog, page *adw.PreferencesPage) *
 					d.AddToast(newToast(err.Error()))
 					return
 				}
-				saveFile(email+"-soukromy-klic-"+time.Now().Format("2006-01-02")+".asc", armored)
+				saveFile(email+"-"+i18n.T("private-key")+"-"+time.Now().Format("2006-01-02")+".asc", armored)
 			})
 		})
 		add(backup)

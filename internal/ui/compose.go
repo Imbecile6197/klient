@@ -710,7 +710,7 @@ func (a *App) composerFor(acc mailbox.Account, d *protonmail.Draft, orig *proton
 		}()
 	}
 	startDelay = func(delay int, undone *bool) {
-		a.undoToast(delay, i18n.T("The message will be sent"), func(ok bool) {
+		a.undoToast(delay, i18n.T("The message will be sent in %d s"), func(ok bool) {
 			if !ok {
 				*undone = true
 				busy = false

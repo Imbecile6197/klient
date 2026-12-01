@@ -252,7 +252,7 @@ func (a *App) answerInvite(msg *protonmail.Message, ev *ical.Event, me, stat str
 func (a *App) openInCalendar(ev *ical.Event, data []byte) {
 	dir := filepath.Join(os.TempDir(), "klient-"+fmt.Sprint(os.Getuid()))
 	_ = os.MkdirAll(dir, 0o700)
-	path := filepath.Join(dir, safeFilename(orDefault(ev.Summary, "udalost"))+".ics")
+	path := filepath.Join(dir, safeFilename(orDefault(ev.Summary, i18n.T("event")))+".ics")
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		a.toast(err.Error())
 		return

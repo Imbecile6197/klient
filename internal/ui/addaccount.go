@@ -164,13 +164,13 @@ func (a *App) imapLogin(prefill config.MailServer) {
 	user := adw.NewEntryRow()
 	user.SetTitle(i18n.T("Username"))
 	imapHost := adw.NewEntryRow()
-	imapHost.SetTitle("IMAP server")
+	imapHost.SetTitle(i18n.T("IMAP server"))
 	imapPort := adw.NewEntryRow()
-	imapPort.SetTitle("IMAP port")
+	imapPort.SetTitle(i18n.T("IMAP port"))
 	smtpHost := adw.NewEntryRow()
-	smtpHost.SetTitle("SMTP server")
+	smtpHost.SetTitle(i18n.T("SMTP server"))
 	smtpPort := adw.NewEntryRow()
-	smtpPort.SetTitle("SMTP port")
+	smtpPort.SetTitle(i18n.T("SMTP port"))
 	secNames := []string{"SSL/TLS", "STARTTLS"}
 	imapSec := adw.NewComboRow()
 	imapSec.SetUseMarkup(false) // names and addresses may contain & or <

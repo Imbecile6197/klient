@@ -207,7 +207,7 @@ func (a *App) addContactDialog(parent gtk.Widgetter, name, email string, done fu
 	nameRow.SetTitle(i18n.T("Name"))
 	nameRow.SetText(name)
 	emailRow := adw.NewEntryRow()
-	emailRow.SetTitle("Email")
+	emailRow.SetTitle(i18n.T("Email address"))
 	emailRow.SetText(email)
 	group.Add(nameRow)
 	group.Add(emailRow)

@@ -358,11 +358,12 @@ type countdownLabel struct {
 // ---- Undo send ---------------------------------------------------------------
 
 // undoToast counts down the send delay in a toast with an "Undo" button.
-// done(true) runs when the time is up, done(false) after Undo.
-func (a *App) undoToast(delay int, what string, done func(send bool)) {
+// format is a translated text with %d for the seconds left. done(true) runs
+// when the time is up, done(false) after Undo.
+func (a *App) undoToast(delay int, format string, done func(send bool)) {
 	left := delay
 	finished := false
-	text := func() string { return fmt.Sprintf("%s za %d s", what, left) }
+	text := func() string { return fmt.Sprintf(format, left) }
 	t := newToast(text())
 	t.SetTimeout(0) // dismissed by us
 	t.SetButtonLabel(i18n.T("Undo"))

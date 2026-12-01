@@ -1547,8 +1547,8 @@ msgid "The earliest possible time is 2 minutes from now"
 msgstr "Naplánovat jde nejdřív za 2 minuty"
 
 #: internal/ui/compose.go
-msgid "The message will be sent"
-msgstr "Zpráva se odešle"
+msgid "The message will be sent in %d s"
+msgstr "Zpráva se odešle za %d s"
 
 #: internal/ui/compose.go
 msgid "To"
@@ -2680,7 +2680,7 @@ msgstr "Jazyk"
 
 #: internal/ui/preferences.go
 msgid "Make Default"
-msgstr "Nastavit"
+msgstr "Nastavit jako výchozí"
 
 #: internal/ui/preferences.go
 msgid "Message summaries, reply suggestions and text editing."
@@ -3096,7 +3096,7 @@ msgstr "Vybráno: %d"
 
 #: internal/ui/selection.go
 msgid "Spam / Not Spam"
-msgstr "Spam / není spam"
+msgstr "Spam / Není spam"
 
 #: internal/ui/selfupdate.go
 msgid "A New Version of Klient Is Ready"
@@ -3932,7 +3932,7 @@ msgstr[2] "%d odkazů"
 
 #: internal
 msgid "Spam filter: a link leads to a known phishing or malware page – %s"
-msgstr "Spamový filtr: odkaz vede na známou podvodnou stránku nebo stránku s malwarem – %s"
+msgstr "Spamfiltr: odkaz vede na známou podvodnou stránku nebo stránku s malwarem – %s"
 
 #: internal
 msgid "not set up"
@@ -4160,7 +4160,7 @@ msgstr "Čeká nový klíč"
 
 #: internal
 msgid "On %s Klient saw a different key for this address (%s). Contacts get a new key when they set up a new computer or lose the old key – but a forged message can bring a key too. Accept it only if you expect the change, best after checking the fingerprint with the contact."
-msgstr "%s Klient uviděl pro tuto adresu jiný klíč (%s). Kontakty dostanou nový klíč, když si nastaví nový počítač nebo ztratí starý klíč – ale klíč může přinést i podvržená zpráva. Přijměte ho, jen když změnu čekáte, nejlépe po ověření otisku s kontaktem."
+msgstr "Dne %s uviděl Klient pro tuto adresu jiný klíč (%s). Kontakty dostanou nový klíč, když si nastaví nový počítač nebo ztratí starý klíč – ale klíč může přinést i podvržená zpráva. Přijměte ho, jen když změnu čekáte, nejlépe po ověření otisku s kontaktem."
 
 #: internal
 msgid "Keep the Old Key"
@@ -4374,7 +4374,7 @@ msgstr "chybí adresa, pod kterou by se sdílená data uložila"
 
 #: internal
 msgid "Klient keeps the data it shares between your computers here (spam verdicts, sender lists, rules, settings). Klient replaces this message itself; please do not change or delete it."
-msgstr "Klient tu uchovává data, která sdílí mezi vašimi počítači (verdikty spam filtru, seznamy odesílatelů, pravidla, nastavení). Tuto zprávu Klient sám nahrazuje; prosím neměňte ji ani nemažte."
+msgstr "Klient tu uchovává data, která sdílí mezi vašimi počítači (verdikty spamfiltru, seznamy odesílatelů, pravidla, nastavení). Tuto zprávu Klient sám nahrazuje; prosím neměňte ji ani nemažte."
 
 #: internal
 msgid "Sync is off"
@@ -4410,7 +4410,7 @@ msgstr "Synchronizace mezi počítači"
 
 #: internal
 msgid "Klient on your other computers shares spam verdicts, sender lists, rules, signatures, AI settings and spending through your Proton account (a folder “Klient”, encrypted by Proton). API keys and passwords stay on each computer."
-msgstr "Klient na vašich dalších počítačích sdílí verdikty spam filtru, seznamy odesílatelů, pravidla, podpisy, nastavení AI a útratu přes váš účet Proton (složka „Klient“, zašifrovaná Protonem). API klíče a hesla zůstávají na každém počítači."
+msgstr "Klient na vašich dalších počítačích sdílí verdikty spamfiltru, seznamy odesílatelů, pravidla, podpisy, nastavení AI a útratu přes váš účet Proton (složka „Klient“, zašifrovaná Protonem). API klíče a hesla zůstávají na každém počítači."
 
 #: internal
 msgid "Sync this computer"
@@ -4442,7 +4442,7 @@ msgstr "Vaše počítače"
 
 #: internal
 msgid "The main computer does the AI work: the spam filter, the morning overview and summaries. The others wait for its results and do the work themselves only when it is switched off."
-msgstr "Hlavní počítač dělá práci pro AI: spam filtr, ranní přehled a shrnutí. Ostatní čekají na jeho výsledky a práci udělají samy, jen když je vypnutý."
+msgstr "Hlavní počítač dělá práci pro AI: spamfiltr, ranní přehled a shrnutí. Ostatní čekají na jeho výsledky a práci udělají samy, jen když je vypnutý."
 
 #: internal
 msgid "Restore an Earlier Version…"
@@ -4498,7 +4498,7 @@ msgstr "Počítač pro úlohy AI"
 
 #: internal
 msgid "The spam filter, the morning overview and summaries run on this computer; the others wait for the results, so you do not pay twice."
-msgstr "Spam filtr, ranní přehled a shrnutí běží na tomto počítači; ostatní čekají na výsledky, takže neplatíte dvakrát."
+msgstr "Spamfiltr, ranní přehled a shrnutí běží na tomto počítači; ostatní čekají na výsledky, takže neplatíte dvakrát."
 
 #: internal
 msgid "AI tasks are done by"
@@ -4524,3 +4524,27 @@ msgstr "Tmavé zprávy v tmavém vzhledu"
 
 msgid "Messages designed with a light background are shown in dark colors. Each message can still be shown in its original colors."
 msgstr "Zprávy navržené se světlým pozadím se zobrazí v tmavých barvách. Každou zprávu lze přesto zobrazit v původních barvách."
+
+#: internal/ui/addaccount.go
+msgid "IMAP server"
+msgstr "IMAP server"
+
+#: internal/ui/addaccount.go
+msgid "IMAP port"
+msgstr "IMAP port"
+
+#: internal/ui/addaccount.go
+msgid "SMTP server"
+msgstr "SMTP server"
+
+#: internal/ui/addaccount.go
+msgid "SMTP port"
+msgstr "SMTP port"
+
+#: internal/ui/invites.go
+msgid "event"
+msgstr "udalost"
+
+#: internal/ui/ownkey.go
+msgid "private-key"
+msgstr "soukromy-klic"

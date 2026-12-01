@@ -1545,8 +1545,8 @@ msgid "The earliest possible time is 2 minutes from now"
 msgstr "Der früheste mögliche Zeitpunkt ist in 2 Minuten"
 
 #: internal/ui/compose.go
-msgid "The message will be sent"
-msgstr "Die Nachricht wird gesendet"
+msgid "The message will be sent in %d s"
+msgstr "Die Nachricht wird in %d s gesendet"
 
 #: internal/ui/compose.go
 msgid "To"
@@ -3416,7 +3416,7 @@ msgstr[1] "%d Nachrichten werden gelesen …"
 #: internal/ui/assistant.go
 msgid "Answer from %d message found"
 msgid_plural "Answer from %d messages found"
-msgstr[0] "Antwort aus %d gefundenen Nachricht"
+msgstr[0] "Antwort aus %d gefundener Nachricht"
 msgstr[1] "Antwort aus %d gefundenen Nachrichten"
 
 #: internal/ui/mainview.go
@@ -4495,3 +4495,27 @@ msgstr "Dunkle Nachrichten im dunklen Stil"
 
 msgid "Messages designed with a light background are shown in dark colors. Each message can still be shown in its original colors."
 msgstr "Nachrichten mit hellem Hintergrund werden in dunklen Farben angezeigt. Jede Nachricht lässt sich trotzdem in ihren Originalfarben anzeigen."
+
+#: internal/ui/addaccount.go
+msgid "IMAP server"
+msgstr "IMAP-Server"
+
+#: internal/ui/addaccount.go
+msgid "IMAP port"
+msgstr "IMAP-Port"
+
+#: internal/ui/addaccount.go
+msgid "SMTP server"
+msgstr "SMTP-Server"
+
+#: internal/ui/addaccount.go
+msgid "SMTP port"
+msgstr "SMTP-Port"
+
+#: internal/ui/invites.go
+msgid "event"
+msgstr "termin"
+
+#: internal/ui/ownkey.go
+msgid "private-key"
+msgstr "privater-schluessel"

@@ -32,7 +32,7 @@
       <li xml:lang="cs">Šifrovaná offline cache, pravidla, zpoždění odeslání, pozvánky do kalendáře, běh na pozadí s ikonou v liště</li>
       <li xml:lang="de">Verschlüsselter Offline-Cache, Regeln, Senden rückgängig machen, Kalendereinladungen, Betrieb im Hintergrund mit Symbol in der oberen Leiste</li>
       <li>Available in English, Czech and German; updates itself from GitHub</li>
-      <li xml:lang="cs">Česky a anglicky; aktualizuje se sám z GitHubu</li>
+      <li xml:lang="cs">Česky, anglicky a německy; aktualizuje se sám z GitHubu</li>
       <li xml:lang="de">Auf Englisch, Tschechisch und Deutsch; aktualisiert sich selbst von GitHub</li>
     </ul>
   </description>
