@@ -80,6 +80,11 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{app_id}.meta
 %{_metainfodir}/%{app_id}.metainfo.xml
 
 %changelog
+* Mon Dec 07 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.8-1
+- A Proton account that cannot be opened stays in the account switcher as
+  signed out instead of disappearing (reported by pn-developer); failed
+  keyring saves of the session are logged
+
 * Tue Dec 01 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.7-1
 - Translation fixes: the undo-send countdown had a hard-coded Czech word
   (#8, reported by KaKi87); server fields, contact e-mail field and file

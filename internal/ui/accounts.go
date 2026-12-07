@@ -11,6 +11,7 @@ import (
 	"github.com/diamondburned/gotk4/pkg/pango"
 
 	"github.com/Imbecile6197/klient/internal/i18n"
+	"github.com/Imbecile6197/klient/internal/mailbox"
 	"github.com/Imbecile6197/klient/internal/protonmail"
 )
 
@@ -92,6 +93,9 @@ func (m *mainView) accountPopover() *gtk.Popover {
 		})
 		box.Append(b)
 	}
+	for _, name := range m.a.signedOut {
+		box.Append(m.signedOutRow(name, pop))
+	}
 	box.Append(gtk.NewSeparator(gtk.OrientationHorizontal))
 	add := gtk.NewButton()
 	add.AddCSSClass("flat")
@@ -107,6 +111,55 @@ func (m *mainView) accountPopover() *gtk.Popover {
 	box.Append(add)
 	pop.SetChild(box)
 	return pop
+}
+
+// signedOutRow is a saved account that could not be opened: dimmed, a click
+// logs in again, the button next to it removes the account.
+func (m *mainView) signedOutRow(name string, pop *gtk.Popover) gtk.Widgetter {
+	b := gtk.NewButton()
+	b.AddCSSClass("flat")
+	b.SetHExpand(true)
+	row := gtk.NewBox(gtk.OrientationHorizontal, 10)
+	row.AddCSSClass("dim-label")
+	av := gtk.NewOverlay()
+	av.SetChild(adw.NewAvatar(32, name, true))
+	logo := providerLogo(mailbox.KindProton, 16)
+	logo.SetHAlign(gtk.AlignEnd)
+	logo.SetVAlign(gtk.AlignEnd)
+	logo.AddCSSClass("provider-badge")
+	av.AddOverlay(logo)
+	row.Append(av)
+	texts := gtk.NewBox(gtk.OrientationVertical, 0)
+	title := gtk.NewLabel(name)
+	title.SetXAlign(0)
+	title.AddCSSClass("heading")
+	title.SetEllipsize(pango.EllipsizeEnd)
+	sub := gtk.NewLabel(i18n.T("Signed out – click to log in again"))
+	sub.SetXAlign(0)
+	sub.AddCSSClass("caption")
+	sub.SetEllipsize(pango.EllipsizeEnd)
+	texts.Append(title)
+	texts.Append(sub)
+	texts.SetHExpand(true)
+	row.Append(texts)
+	b.SetChild(row)
+	b.SetTooltipText(i18n.T("Log In"))
+	b.ConnectClicked(func() {
+		pop.Popdown()
+		m.a.showLogin("", name)
+	})
+	forget := gtk.NewButtonFromIconName("user-trash-symbolic")
+	forget.AddCSSClass("flat")
+	forget.SetVAlign(gtk.AlignCenter)
+	forget.SetTooltipText(i18n.T("Remove the account from Klient"))
+	forget.ConnectClicked(func() {
+		pop.Popdown()
+		m.a.forgetSignedOut(name)
+	})
+	line := gtk.NewBox(gtk.OrientationHorizontal, 0)
+	line.Append(b)
+	line.Append(forget)
+	return line
 }
 
 // updateAccountBadges marks the switcher when another account has unread mail.

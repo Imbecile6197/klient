@@ -4548,3 +4548,15 @@ msgstr "udalost"
 #: internal/ui/ownkey.go
 msgid "private-key"
 msgstr "soukromy-klic"
+
+#: internal/ui/app.go
+msgid "Account %s: no saved login was found in the system keyring; please log in again"
+msgstr "Účet %s: v klíčence systému chybí uložené přihlášení, přihlaste se znovu"
+
+#: internal/ui/accounts.go
+msgid "Signed out – click to log in again"
+msgstr "Odhlášeno – kliknutím se znovu přihlásíte"
+
+#: internal/ui/accounts.go
+msgid "Remove the account from Klient"
+msgstr "Odebrat účet z Klienta"

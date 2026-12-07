@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -227,13 +228,17 @@ func (a *Account) persist(uid, refresh string) {
 	a.mu.Lock()
 	a.refresh = refresh
 	a.mu.Unlock()
-	_ = secrets.SaveProtonSession(secrets.ProtonSession{
+	// The refresh token works only once: when it cannot be saved, the next
+	// start finds the old one and has to log in again.
+	if err := secrets.SaveProtonSession(secrets.ProtonSession{
 		Username:     a.username,
 		UserID:       a.userID,
 		UID:          uid,
 		RefreshToken: refresh,
 		KeyPass:      secrets.EncodeKeyPass(a.keyPass),
-	})
+	}); err != nil {
+		log.Printf("saving the session of %s to the keyring failed: %v", a.username, err)
+	}
 }
 
 // Logout revokes the session on the server and forgets it locally.

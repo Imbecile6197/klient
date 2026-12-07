@@ -95,6 +95,13 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.12.8" date="2026-12-07">
+      <description>
+        <p>A Proton account that cannot be opened no longer disappears from the list; it stays in the account switcher as signed out.</p>
+        <p xml:lang="cs">Proton účet, který nejde otevřít, už nezmizí ze seznamu; zůstane v přepínači účtů jako odhlášený.</p>
+        <p xml:lang="de">Ein Proton-Konto, das nicht geöffnet werden kann, verschwindet nicht mehr aus der Liste; es bleibt im Kontowechsler als abgemeldet.</p>
+      </description>
+    </release>
     <release version="0.12.7" date="2026-12-01">
       <description>
         <p>Translation fixes: the countdown after sending no longer shows a Czech word in English and German, and more of the interface is translated.</p>

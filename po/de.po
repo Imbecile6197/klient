@@ -4519,3 +4519,15 @@ msgstr "termin"
 #: internal/ui/ownkey.go
 msgid "private-key"
 msgstr "privater-schluessel"
+
+#: internal/ui/app.go
+msgid "Account %s: no saved login was found in the system keyring; please log in again"
+msgstr "Konto %s: Im Schlüsselbund des Systems ist keine Anmeldung gespeichert; bitte melden Sie sich erneut an"
+
+#: internal/ui/accounts.go
+msgid "Signed out – click to log in again"
+msgstr "Abgemeldet – zum erneuten Anmelden klicken"
+
+#: internal/ui/accounts.go
+msgid "Remove the account from Klient"
+msgstr "Konto aus Klient entfernen"

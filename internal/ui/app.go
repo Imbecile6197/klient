@@ -130,6 +130,10 @@ type App struct {
 	// accounts of the last run are open.
 	unified        *mailbox.Unified
 	restoreUnified bool
+	// Saved Proton accounts that could not be opened (no or a stale login in
+	// the keyring). They stay in the account switcher as "Signed out" instead
+	// of disappearing.
+	signedOut []string
 	// Messages that could not be sent (outbox.go); outboxRefresh redraws an
 	// open Outbox dialog.
 	outbox        []*outboxItem
@@ -375,9 +379,13 @@ func (a *App) resumeAll() {
 				return
 			}
 			if s == nil {
+				log.Printf("resume %s: no saved login in the keyring", name)
 				ui(func() {
+					a.markSignedOut(name)
 					if name == active {
 						a.showLogin("", name)
+					} else {
+						a.signedOutToast(fmt.Sprintf(i18n.T("Account %s: no saved login was found in the system keyring; please log in again"), name), name)
 					}
 				})
 				return
@@ -387,10 +395,12 @@ func (a *App) resumeAll() {
 			acc, err := protonmail.Resume(ctx, a.mgr, s)
 			ui(func() {
 				if err != nil {
+					log.Printf("resume %s: %v", name, err)
+					a.markSignedOut(name)
 					if name == active || len(a.sessions) == 0 {
 						a.showLogin(fmt.Sprintf(i18n.T("The session has expired; please log in again. (%s)"), err.Error()), name)
 					} else {
-						a.toast(fmt.Sprintf(i18n.T("Account %s: the session has expired; please log in again"), name))
+						a.signedOutToast(fmt.Sprintf(i18n.T("Account %s: the session has expired; please log in again"), name), name)
 					}
 					return
 				}
@@ -651,6 +661,7 @@ func (a *App) addSession(acc mailbox.Account) *session {
 	}
 	s := &session{acc: acc}
 	a.sessions = append(a.sessions, s)
+	a.signedOut = withoutAccount(a.signedOut, acc.Username())
 	// Keep the sidebar order of the config.
 	slices.SortStableFunc(a.sessions, func(x, y *session) int {
 		return slices.Index(a.cfg.Accounts, x.acc.Username()) - slices.Index(a.cfg.Accounts, y.acc.Username())
@@ -758,15 +769,53 @@ func (a *App) recoverSession(s *session) {
 				return
 			}
 			a.removeSession(s)
+			log.Printf("session of %s ended: %v", old.Username(), err)
+			a.markSignedOut(old.Username())
 			msg := i18n.T("The Proton session has ended (for example after logging out on the web or in another app). Please log in again.")
 			if a.acc == old || a.acc == nil {
 				a.acc = nil
 				a.showLogin(msg, old.Username())
 			} else {
-				a.toast(fmt.Sprintf(i18n.T("Account %s: the session has ended; please log in again"), old.Email()))
+				a.signedOutToast(fmt.Sprintf(i18n.T("Account %s: the session has ended; please log in again"), old.Email()), old.Username())
 			}
 		})
 	}()
+}
+
+// markSignedOut keeps a saved account that could not be opened in the account
+// switcher, in the order of the config.
+func (a *App) markSignedOut(name string) {
+	if !slices.Contains(a.cfg.Accounts, name) || slices.ContainsFunc(a.signedOut, func(n string) bool { return strings.EqualFold(n, name) }) {
+		return
+	}
+	a.signedOut = append(a.signedOut, name)
+	slices.SortStableFunc(a.signedOut, func(x, y string) int {
+		return slices.Index(a.cfg.Accounts, x) - slices.Index(a.cfg.Accounts, y)
+	})
+}
+
+// withoutAccount returns names without name (compared without case).
+func withoutAccount(names []string, name string) []string {
+	return slices.DeleteFunc(names, func(n string) bool { return strings.EqualFold(n, name) })
+}
+
+// signedOutToast tells that an account in the background was signed out and
+// offers to log in again.
+func (a *App) signedOutToast(msg, name string) {
+	a.toastWithAction(msg, i18n.T("Log In"), func() { a.showLogin("", name) })
+}
+
+// forgetSignedOut removes a signed-out account from the saved accounts.
+func (a *App) forgetSignedOut(name string) {
+	a.signedOut = withoutAccount(a.signedOut, name)
+	a.cfg.Accounts = slices.DeleteFunc(a.cfg.Accounts, func(n string) bool { return n == name })
+	if a.cfg.ActiveAccount == name {
+		a.cfg.ActiveAccount = ""
+	}
+	a.saveConfig()
+	if err := secrets.DeleteProtonSession(name); err != nil {
+		log.Printf("forgetting %s: %v", name, err)
+	}
 }
 
 func (a *App) removeSession(s *session) {
