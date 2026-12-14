@@ -4531,3 +4531,12 @@ msgstr "Abgemeldet – zum erneuten Anmelden klicken"
 #: internal/ui/accounts.go
 msgid "Remove the account from Klient"
 msgstr "Konto aus Klient entfernen"
+
+msgid "New Label…"
+msgstr "Neues Label …"
+
+msgid "New Label"
+msgstr "Neues Label"
+
+msgid "Label %s created"
+msgstr "Label %s erstellt"

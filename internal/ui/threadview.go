@@ -439,10 +439,11 @@ func (m *mainView) showThread(t protonmail.Thread, metas []protonmail.Summary, f
 		}
 		m.threadBox.Remove(child)
 	}
+	// metas are oldest first; the newest message is shown on top.
 	for _, meta := range metas {
 		card := m.messageCard(meta)
 		m.thread.cards[meta.ID] = card
-		m.threadBox.Append(card.box)
+		m.threadBox.Prepend(card.box)
 		if msg, ok := full[meta.ID]; ok {
 			m.fillCard(card, msg)
 			card.revealer.SetRevealChild(true)

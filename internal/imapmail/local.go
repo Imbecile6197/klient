@@ -69,27 +69,30 @@ func rootOf(conversationID string) (string, bool) {
 // ThreadMessages finds all messages of a conversation in the usual folders
 // (and Trash/Spam when includeHidden), oldest first.
 func (a *Account) ThreadMessages(ctx context.Context, conversationID string, includeHidden bool) ([]protonmail.Summary, error) {
-	root, ok := rootOf(conversationID)
-	if !ok {
+	var criteria *imap.SearchCriteria
+	if thrid, ok := gmailThreadOf(conversationID); ok {
+		criteria = &imap.SearchCriteria{GmailThreadID: thrid}
+	} else if root, ok := rootOf(conversationID); ok {
+		criteria = &imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{
+			{Header: []imap.SearchCriteriaHeaderField{{Key: "Message-ID", Value: root}}},
+			{Or: [][2]imap.SearchCriteria{{
+				{Header: []imap.SearchCriteriaHeaderField{{Key: "References", Value: root}}},
+				{Header: []imap.SearchCriteriaHeaderField{{Key: "In-Reply-To", Value: root}}},
+			}}},
+		}}}
+	} else {
 		return nil, nil
 	}
 	folders := []string{protonmail.InboxID, protonmail.SentID, protonmail.ArchiveID, protonmail.SnoozedID}
 	if includeHidden {
 		folders = append(folders, protonmail.TrashID, protonmail.SpamID)
 	}
-	criteria := &imap.SearchCriteria{Or: [][2]imap.SearchCriteria{{
-		{Header: []imap.SearchCriteriaHeaderField{{Key: "Message-ID", Value: root}}},
-		{Or: [][2]imap.SearchCriteria{{
-			{Header: []imap.SearchCriteriaHeaderField{{Key: "References", Value: root}}},
-			{Header: []imap.SearchCriteriaHeaderField{{Key: "In-Reply-To", Value: root}}},
-		}}},
-	}}}
 	var out []protonmail.Summary
 	// One message can sit in several of these folders: Gmail keeps every
 	// message also in All Mail (its archive), mail to yourself is in Inbox
 	// and Sent. Show each once, the copy from the first folder.
 	seen := map[string]bool{}
-	err := a.with(func(c *imapclient.Client) error {
+	err := a.withCtx(ctx, func(c *imapclient.Client) error {
 		for _, f := range folders {
 			mb, err := a.mailboxOf(f)
 			if err != nil {
@@ -398,6 +401,38 @@ func (a *Account) runDue(ctx context.Context, onChange func()) {
 func (a *Account) gmailLabel(ctx context.Context, labelID string, on bool, ids []string) error {
 	label, err := a.mailboxOf(labelID)
 	if err != nil {
+		return err
+	}
+	// With Gmail's extensions a label is set on the message itself, in
+	// whichever mailbox it is listed; no copy has to be looked up first.
+	groups, err := groupIDs(ids)
+	if err != nil {
+		return err
+	}
+	stored := false
+	err = a.with(func(c *imapclient.Client) error {
+		if !a.gmExt(c) {
+			return nil
+		}
+		stored = true
+		op := imap.StoreFlagsDel
+		if on {
+			op = imap.StoreFlagsAdd
+		}
+		for mb, uids := range groups {
+			if on && mb == label {
+				continue
+			}
+			if _, err := c.Select(mb, nil).Wait(); err != nil {
+				return err
+			}
+			if err := c.StoreGmailLabels(imap.UIDSetNum(uids...), op, []string{label}).Close(); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil || stored {
 		return err
 	}
 	if on {

@@ -408,9 +408,15 @@ func (m *mainView) rebuildOrganizeMenus() {
 	move.AppendSection("", sys)
 	user := gio.NewMenu()
 	labels := gio.NewMenu()
+	// Gmail has labels only; Klient shows them as folders, so they are in
+	// both menus.
+	gmail := m.a.acc.Kind() == mailbox.KindGmail && m.a.acc.Caps().Labels
 	for _, l := range m.labels {
 		if l.Folder {
 			user.AppendItem(gio.NewMenuItem(l.Name, "app.move-to::"+l.ID))
+			if gmail {
+				labels.AppendItem(gio.NewMenuItem(l.Name, "app.toggle-label::"+l.ID))
+			}
 		} else {
 			labels.AppendItem(gio.NewMenuItem(l.Name, "app.toggle-label::"+l.ID))
 		}

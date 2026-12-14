@@ -80,6 +80,11 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{app_id}.meta
 %{_metainfodir}/%{app_id}.metainfo.xml
 
 %changelog
+* Mon Dec 14 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.11-1
+- Newest message of a conversation on top
+- Gmail conversations, labels and search via Gmail's IMAP extensions
+- Background work on its own connection; quitting no longer hangs
+
 * Mon Dec 14 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.10-1
 - A new reply that Gmail has not indexed yet is no longer missing from
   the opened conversation

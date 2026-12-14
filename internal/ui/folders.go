@@ -94,7 +94,11 @@ func (m *mainView) folderPopover(f protonmail.Folder, hidden bool) *gtk.Popover 
 		item(label, true, func() { m.confirmEmpty(f) })
 	}
 	if !unified {
-		item(i18n.T("New Folder…"), false, func() { m.folderNameDialog(protonmail.Folder{}) })
+		text := i18n.T("New Folder…")
+		if m.a.acc.Kind() == mailbox.KindGmail {
+			text = i18n.T("New Label…")
+		}
+		item(text, false, func() { m.folderNameDialog(protonmail.Folder{}) })
 	}
 	if user && !unified {
 		item(i18n.T("Rename…"), false, func() { m.folderNameDialog(f) })
@@ -139,7 +143,11 @@ func isSystemFolder(id string) bool {
 func (m *mainView) folderNameDialog(f protonmail.Folder) {
 	acc := m.a.acc
 	rename := f.ID != ""
+	gmail := acc.Kind() == mailbox.KindGmail
 	title := i18n.T("New Folder")
+	if gmail {
+		title = i18n.T("New Label")
+	}
 	if rename {
 		title = fmt.Sprintf(i18n.T("Rename %s"), f.Name)
 	}
@@ -183,6 +191,8 @@ func (m *mainView) folderNameDialog(f protonmail.Folder) {
 				}
 				if rename {
 					m.a.toast(fmt.Sprintf(i18n.T("Renamed to %s"), text))
+				} else if gmail {
+					m.a.toast(fmt.Sprintf(i18n.T("Label %s created"), text))
 				} else {
 					m.a.toast(fmt.Sprintf(i18n.T("Folder %s created"), text))
 				}

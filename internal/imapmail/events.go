@@ -149,7 +149,7 @@ func (a *Account) watch(ctx context.Context, last *watchState, onNew func(proton
 		set := imap.UIDSet{imap.UIDRange{Start: last.uid + 1, Stop: 0}} // lastUID+1:*
 		var msgs []*imapclient.FetchMessageBuffer
 		err := answered(c, 2*time.Minute, func() (err error) {
-			msgs, err = c.Fetch(set, fetchMeta).Collect()
+			msgs, err = c.Fetch(set, a.metaOpts(c)).Collect()
 			return err
 		})
 		if err != nil {

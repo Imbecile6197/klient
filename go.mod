@@ -111,3 +111,5 @@ replace github.com/go-resty/resty/v2 => github.com/ProtonMail/resty/v2 v2.0.0-20
 replace github.com/ProtonMail/go-proton-api => ./third_party/go-proton-api
 
 replace github.com/diamondburned/gotk4-webkitgtk/pkg => ./third_party/gotk4-webkitgtk
+
+replace github.com/emersion/go-imap/v2 => ./third_party/go-imap

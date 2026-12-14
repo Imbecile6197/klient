@@ -95,6 +95,13 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.12.11" date="2026-12-14">
+      <description>
+        <p>The newest message of a conversation is shown on top. Gmail conversations, labels and search now use Gmail's own extensions. Opening a message no longer waits for background work, and quitting no longer hangs on a slow server.</p>
+        <p xml:lang="cs">Nejnovější zpráva vlákna je nahoře. Vlákna, štítky a hledání v Gmailu používají vlastní rozšíření Gmailu. Otevření zprávy už nečeká na práci na pozadí a zavření se nezasekne na pomalém serveru.</p>
+        <p xml:lang="de">Die neueste Nachricht einer Unterhaltung steht oben. Gmail-Unterhaltungen, Labels und Suche nutzen jetzt Gmails eigene Erweiterungen. Das Öffnen einer Nachricht wartet nicht mehr auf Hintergrundarbeit, und das Beenden hängt nicht mehr an einem langsamen Server.</p>
+      </description>
+    </release>
     <release version="0.12.10" date="2026-12-14">
       <description>
         <p>New replies show up in Gmail conversations: a message already in the list is no longer missing when the conversation is opened.</p>

@@ -4560,3 +4560,12 @@ msgstr "Odhlášeno – kliknutím se znovu přihlásíte"
 #: internal/ui/accounts.go
 msgid "Remove the account from Klient"
 msgstr "Odebrat účet z Klienta"
+
+msgid "New Label…"
+msgstr "Nový štítek…"
+
+msgid "New Label"
+msgstr "Nový štítek"
+
+msgid "Label %s created"
+msgstr "Štítek %s vytvořen"

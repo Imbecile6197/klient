@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -206,14 +207,36 @@ func Run(cfg config.Config) int {
 		}
 	})
 	a.app.ConnectShutdown(func() {
+		armQuitWatchdog()
 		if a.cancel != nil {
 			a.cancel()
 		}
 		if a.ollama != nil {
 			a.ollama.Stop()
 		}
+		// All accounts at once, and not longer than a few seconds: a slow
+		// server must not keep Klient from quitting.
+		var wg sync.WaitGroup
 		for _, s := range a.sessions {
-			s.acc.Close()
+			wg.Add(1)
+			go func(acc mailbox.Account) {
+				defer wg.Done()
+				start := time.Now()
+				acc.Close()
+				if d := time.Since(start); d > time.Second {
+					log.Printf("quit: closing %s took %s", acc.Email(), d.Round(time.Millisecond))
+				}
+			}(s.acc)
+		}
+		closed := make(chan struct{})
+		go func() {
+			wg.Wait()
+			close(closed)
+		}()
+		select {
+		case <-closed:
+		case <-time.After(6 * time.Second):
+			log.Print("quit: accounts still closing after 6 s, quitting anyway")
 		}
 	})
 	code := a.app.Run(args)
@@ -499,6 +522,7 @@ func (a *App) addToast(t *adw.Toast) {
 }
 
 func (a *App) quit() {
+	armQuitWatchdog()
 	a.quitting = true
 	a.app.Quit()
 }
@@ -973,7 +997,7 @@ func (a *App) judge(acc mailbox.Account, meta protonmail.Summary, wait bool) (d 
 			return d, false, nil, true
 		}
 	}
-	d, moved, err = a.filter.ProcessNew(a.ctx, acc, meta)
+	d, moved, err = a.filter.ProcessNew(mailbox.Background(a.ctx), acc, meta)
 	if err == nil && !local { // a verdict made just now
 		a.publishVerdict(meta, d)
 	}
@@ -1137,7 +1161,7 @@ func (a *App) catchUp(s *session, start bool) {
 	known := func(id string) bool {
 		return a.filter.Judged(id) // fallbacks made without the AI are retried
 	}
-	msgs := unjudged(a.ctx, acc, known, time.Now(), pages)
+	msgs := unjudged(mailbox.Background(a.ctx), acc, known, time.Now(), pages)
 	settled := time.Now().Add(-sweepSettle).Unix()
 	recent := time.Now().Add(-time.Hour).Unix()
 	n := 0
@@ -1267,4 +1291,21 @@ func newToast(text string) *adw.Toast {
 	t := adw.NewToast(text)
 	t.SetUseMarkup(false)
 	return t
+}
+
+var quitWatchdog sync.Once
+
+// armQuitWatchdog makes sure Klient really ends after being asked to quit.
+// If something still blocks after 15 s, it writes where every goroutine
+// stands to the log (for a bug report; no mail content) and exits.
+func armQuitWatchdog() {
+	quitWatchdog.Do(func() {
+		go func() {
+			time.Sleep(15 * time.Second)
+			buf := make([]byte, 1<<20)
+			buf = buf[:runtime.Stack(buf, true)]
+			log.Printf("quit: still running after 15 s, exiting; goroutines:\n%s", buf)
+			os.Exit(0)
+		}()
+	})
 }

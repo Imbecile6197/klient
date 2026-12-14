@@ -184,7 +184,7 @@ func (a *App) precomputeLoop() {
 		if !<-ok {
 			continue
 		}
-		ctx, cancel := context.WithTimeout(a.ctx, 10*time.Minute)
+		ctx, cancel := context.WithTimeout(mailbox.Background(a.ctx), 10*time.Minute)
 		metas := []protonmail.Summary{job.meta}
 		if job.meta.ConversationID != "" {
 			if ms, err := job.acc.ThreadMessages(ctx, job.meta.ConversationID, false); err == nil && len(ms) > 0 {

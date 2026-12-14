@@ -151,3 +151,18 @@ func AsProton(acc Account) *protonmail.Account {
 	}
 	return nil
 }
+
+type backgroundKey struct{}
+
+// Background marks work nobody is waiting for (spam checks, the offline
+// cache, prepared summaries). IMAP accounts run it on a second connection,
+// so that a slow answer there does not hold up opening a message.
+func Background(ctx context.Context) context.Context {
+	return context.WithValue(ctx, backgroundKey{}, true)
+}
+
+// IsBackground reports whether ctx was marked by Background.
+func IsBackground(ctx context.Context) bool {
+	b, _ := ctx.Value(backgroundKey{}).(bool)
+	return b
+}

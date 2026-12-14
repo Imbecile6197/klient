@@ -37,7 +37,7 @@ func (a *Account) raw(ctx context.Context, id string) ([]byte, protonmail.Summar
 	}
 	var body []byte
 	var meta protonmail.Summary
-	err = a.with(func(c *imapclient.Client) error {
+	err = a.withCtx(ctx, func(c *imapclient.Client) error {
 		sel, err := c.Select(ref.mailbox, nil).Wait()
 		if err != nil {
 			return err
@@ -45,7 +45,7 @@ func (a *Account) raw(ctx context.Context, id string) ([]byte, protonmail.Summar
 		if sel.UIDValidity != ref.uidValidity {
 			return errors.New(i18n.T("the message is no longer on the server (the folder has changed); refresh the list"))
 		}
-		opts := *fetchMeta
+		opts := *a.metaOpts(c)
 		opts.BodySection = []*imap.FetchItemBodySection{{Peek: true}}
 		msgs, err := c.Fetch(imap.UIDSetNum(ref.uid), &opts).Collect()
 		if err != nil {
@@ -195,6 +195,7 @@ func (a *Account) SyncOffline(ctx context.Context, n int, progress func(done, to
 	if a.cache == nil || n <= 0 {
 		return nil
 	}
+	ctx = mailbox.Background(ctx)
 	var metas []protonmail.Summary
 	for page := 0; len(metas) < n; page++ {
 		ms, err := a.List(ctx, protonmail.InboxID, page, 100)

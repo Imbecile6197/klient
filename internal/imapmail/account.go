@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ProtonMail/go-proton-api"
@@ -45,8 +46,20 @@ type Account struct {
 	password string
 	pins     sync.Mutex // guards set.TrustedCerts
 
-	mu sync.Mutex // guards the command connection (network operations)
-	c  *imapclient.Client
+	mu   sync.Mutex // guards the command connection (network operations)
+	busy busyInfo   // what holds mu, for the log when something waits long
+	c    *imapclient.Client
+
+	// A second command connection for background work (spam checks, the
+	// offline cache, quota, unread counts): Gmail sometimes takes 10 s and
+	// more to answer, and opening a message waited behind that.
+	bgMu   sync.Mutex
+	bgBusy busyInfo
+	bgC    *imapclient.Client
+
+	// The connections in use, for Close: it cuts them off instead of
+	// waiting for an operation that the server is slow to answer.
+	live, bgLive atomic.Pointer[imapclient.Client]
 
 	// Folder list and quota: read by the UI thread, so under their own lock
 	// that is never held during network operations.
@@ -171,11 +184,12 @@ func Open(ctx context.Context, set config.MailServer, password string) (*Account
 		return nil, err
 	}
 	a.c = c
+	a.live.Store(c)
 	if err := progressing(c, a.limits().quiet, a.loadFolders); err != nil {
 		c.Close()
 		return nil, err
 	}
-	a.refreshQuota()
+	a.refreshQuota(c)
 	return a, nil
 }
 
@@ -227,6 +241,7 @@ func (a *Account) conn() (*imapclient.Client, error) {
 		return nil, err
 	}
 	a.c = c
+	a.live.Store(c)
 	if a.offline {
 		a.offline = false
 		_ = progressing(c, a.limits().quiet, a.loadFolders)
@@ -237,8 +252,11 @@ func (a *Account) conn() (*imapclient.Client, error) {
 // with runs f on the command connection, retrying once after a dropped
 // connection.
 func (a *Account) with(f func(c *imapclient.Client) error) error {
+	asked := time.Now()
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.busy.took(a.set.Email, asked)
+	defer a.busy.released(a.set.Email)
 	for try := 0; ; try++ {
 		c, err := a.conn()
 		if err != nil {
@@ -255,6 +273,62 @@ func (a *Account) with(f func(c *imapclient.Client) error) error {
 			return err
 		}
 	}
+}
+
+// withCtx runs f on the background connection for work marked with
+// mailbox.Background, else like with.
+func (a *Account) withCtx(ctx context.Context, f func(c *imapclient.Client) error) error {
+	if mailbox.IsBackground(ctx) {
+		return a.withBg(f)
+	}
+	return a.with(f)
+}
+
+// withBg runs f on the background connection, retrying once after a
+// dropped connection.
+func (a *Account) withBg(f func(c *imapclient.Client) error) error {
+	asked := time.Now()
+	a.bgMu.Lock()
+	defer a.bgMu.Unlock()
+	a.bgBusy.took(a.set.Email, asked)
+	defer a.bgBusy.released(a.set.Email)
+	for try := 0; ; try++ {
+		c, err := a.bgConn()
+		if err != nil {
+			return err
+		}
+		err = progressing(c, a.limits().quiet, func() error { return f(c) })
+		if err == nil || try > 0 {
+			return err
+		}
+		select {
+		case <-c.Closed():
+			a.bgC = nil
+		default:
+			return err
+		}
+	}
+}
+
+func (a *Account) bgConn() (*imapclient.Client, error) {
+	if a.bgC != nil {
+		select {
+		case <-a.bgC.Closed():
+			a.bgC = nil
+		default:
+			return a.bgC, nil
+		}
+	}
+	c, err := a.dial()
+	if err != nil {
+		if errors.Is(err, ErrAuth) && a.deauth != nil {
+			go a.deauth()
+		}
+		return nil, err
+	}
+	a.bgC = c
+	a.bgLive.Store(c)
+	return c, nil
 }
 
 // ---- Folders -------------------------------------------------------------------
@@ -537,20 +611,44 @@ func (a *Account) StartedOffline() bool { return a.offline }
 func (a *Account) Cache() *cache.Cache  { return a.cache }
 
 func (a *Account) Close() {
-	a.mu.Lock()
-	if a.c != nil {
-		// A dead connection must not keep Klient from quitting.
-		_ = answered(a.c, 5*time.Second, func() error { return a.c.Logout().Wait() })
-		a.c.Close()
-		a.c = nil
-	}
-	a.mu.Unlock()
+	// An operation the server is slow to answer must not keep Klient from
+	// quitting: after a short wait its connection is cut off, which ends it.
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		closeLane(&a.bgMu, &a.bgC, &a.bgLive)
+	}()
+	closeLane(&a.mu, &a.c, &a.live)
+	wg.Wait()
 	if a.cache != nil {
 		a.cache.Close()
 	}
 }
 
 // Logout forgets the account on this computer: password, cache and its key.
+func closeLane(mu *sync.Mutex, c **imapclient.Client, live *atomic.Pointer[imapclient.Client]) {
+	locked := make(chan struct{})
+	go func() {
+		mu.Lock()
+		close(locked)
+	}()
+	select {
+	case <-locked:
+	case <-time.After(2 * time.Second):
+		if l := live.Load(); l != nil {
+			l.Close()
+		}
+		<-locked
+	}
+	if *c != nil {
+		_ = answered(*c, 2*time.Second, func() error { return (*c).Logout().Wait() })
+		(*c).Close()
+		*c = nil
+	}
+	mu.Unlock()
+}
+
 func (a *Account) Logout(ctx context.Context) error {
 	a.Close()
 	err := secrets.SaveMailPassword(a.set.ID(), "")
@@ -634,6 +732,7 @@ func (a *Account) summary(mailbox string, uidValidity uint32, m *imapclient.Fetc
 		inReplyTo = m.Envelope.InReplyTo
 	}
 	s.ConversationID = conversationID(refs, inReplyTo, s.ExternalID)
+	a.applyGmail(&s, m)
 	draft := false
 	for _, f := range m.Flags {
 		switch f {
@@ -663,7 +762,7 @@ func (a *Account) fetchUIDs(c *imapclient.Client, mailbox string, uidValidity ui
 	if len(uids) == 0 {
 		return nil, nil
 	}
-	msgs, err := c.Fetch(imap.UIDSetNum(uids...), fetchMeta).Collect()
+	msgs, err := c.Fetch(imap.UIDSetNum(uids...), a.metaOpts(c)).Collect()
 	if err != nil {
 		return nil, err
 	}
@@ -677,7 +776,7 @@ func (a *Account) fetchUIDs(c *imapclient.Client, mailbox string, uidValidity ui
 
 func (a *Account) List(ctx context.Context, folderID string, page, pageSize int) ([]protonmail.Summary, error) {
 	var out []protonmail.Summary
-	err := a.with(func(c *imapclient.Client) error {
+	err := a.withCtx(ctx, func(c *imapclient.Client) error {
 		mb, err := a.mailboxOf(folderID)
 		if err != nil {
 			return err
@@ -703,7 +802,7 @@ func (a *Account) List(ctx context.Context, folderID string, page, pageSize int)
 		lo := max(1, hi-pageSize+1)
 		var set imap.SeqSet
 		set.AddRange(uint32(lo), uint32(hi))
-		msgs, err := c.Fetch(set, fetchMeta).Collect()
+		msgs, err := c.Fetch(set, a.metaOpts(c)).Collect()
 		if err != nil {
 			return err
 		}
@@ -758,7 +857,13 @@ func (a *Account) Search(ctx context.Context, folderID, query string, maxMessage
 			if err != nil {
 				return err
 			}
-			res, err := c.UIDSearch(&imap.SearchCriteria{Text: words}, &imap.SearchOptions{}).Wait()
+			criteria := &imap.SearchCriteria{Text: words}
+			if a.gmExt(c) {
+				// Gmail's own search: the same results and syntax
+				// (from:, has:attachment, label:…) as on the web.
+				criteria = &imap.SearchCriteria{GmailRaw: gmailQuery(query)}
+			}
+			res, err := c.UIDSearch(criteria, &imap.SearchOptions{}).Wait()
 			if err != nil {
 				return err
 			}
@@ -898,7 +1003,7 @@ func (a *Account) deleteIDs(ids ...string) error {
 // UnreadCounts returns unread messages of the inbox, system and user folders.
 func (a *Account) UnreadCounts(ctx context.Context) (map[string]int, error) {
 	out := map[string]int{}
-	err := a.with(func(c *imapclient.Client) error {
+	err := a.withBg(func(c *imapclient.Client) error {
 		boxes := map[string]string{}
 		a.meta.RLock()
 		for id, mb := range a.roles {
@@ -932,11 +1037,11 @@ func (a *Account) UnreadCounts(ctx context.Context) (map[string]int, error) {
 
 // refreshQuota reads the mailbox quota (QUOTA extension). Callers hold a.mu or
 // run during Open.
-func (a *Account) refreshQuota() {
-	if a.c == nil || !a.c.Caps().Has(imap.CapQuota) {
+func (a *Account) refreshQuota(c *imapclient.Client) {
+	if c == nil || !c.Caps().Has(imap.CapQuota) {
 		return
 	}
-	qs, err := a.c.GetQuotaRoot("INBOX").Wait()
+	qs, err := c.GetQuotaRoot("INBOX").Wait()
 	if err != nil {
 		return
 	}
@@ -959,8 +1064,8 @@ func (a *Account) Storage() protonmail.StorageInfo {
 }
 
 func (a *Account) RefreshUser(ctx context.Context) error {
-	return a.with(func(c *imapclient.Client) error {
-		a.refreshQuota()
+	return a.withBg(func(c *imapclient.Client) error {
+		a.refreshQuota(c)
 		a.meta.RLock()
 		known := a.quota.Max > 0
 		a.meta.RUnlock()
