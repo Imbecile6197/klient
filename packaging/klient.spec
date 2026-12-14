@@ -80,6 +80,11 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{app_id}.meta
 %{_metainfodir}/%{app_id}.metainfo.xml
 
 %changelog
+* Mon Dec 14 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.9-1
+- HTML mail with heights relative to the window (height="100%", 100vh)
+  no longer makes the message view grow until the text floats in empty
+  space (Google account notifications)
+
 * Mon Dec 07 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.8-1
 - A Proton account that cannot be opened stays in the account switcher as
   signed out instead of disappearing (reported by pn-developer); failed

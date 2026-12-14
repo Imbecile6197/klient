@@ -15,7 +15,40 @@ import (
 // even though the e-mail's own scripts are disabled. It reports the document
 // height so the view can be as tall as the message instead of scrolling
 // inside the conversation.
+//
+// Heights relative to the view (height="100%" on a table, 100%, 100vh) would
+// make the content as tall as the view while the view is sized to the
+// content: every report made it taller, up to the limit, with the message
+// centred in empty space (Google's account notifications). Such heights are
+// dropped before measuring; the message then takes its natural height.
 const heightJS = `(function () {
+  var rel = /^\s*[\d.]+\s*(%|vh|svh|lvh|dvh)\s*$/i;
+  function fix(st) {
+    ['height', 'min-height'].forEach(function (p) {
+      if (rel.test(st.getPropertyValue(p))) st.setProperty(p, 'auto', st.getPropertyPriority(p));
+    });
+  }
+  function fixRules(rules) {
+    Array.prototype.forEach.call(rules || [], function (r) {
+      if (r.style) fix(r.style);
+      if (r.cssRules) fixRules(r.cssRules);
+    });
+  }
+  function unstretch() {
+    [document.documentElement, document.body].forEach(function (el) {
+      if (!el) return;
+      el.style.setProperty('height', 'auto', 'important');
+      el.style.setProperty('min-height', '0', 'important');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('table[height],tr[height],td[height],th[height]'), function (el) {
+      if (el.getAttribute('height').indexOf('%') >= 0) el.removeAttribute('height');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[style]'), function (el) { fix(el.style); });
+    Array.prototype.forEach.call(document.styleSheets, function (sh) {
+      try { fixRules(sh.cssRules); } catch (e) {}
+    });
+  }
+  unstretch();
   var last = 0;
   function send() {
     var b = document.body;

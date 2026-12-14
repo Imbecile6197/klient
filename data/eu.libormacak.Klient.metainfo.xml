@@ -95,6 +95,13 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.12.9" date="2026-12-14">
+      <description>
+        <p>HTML mail laid out to fill the whole window, such as Google's account notifications, no longer floats in a very tall empty area.</p>
+        <p xml:lang="cs">HTML zprávy navržené na celé okno, třeba bezpečnostní upozornění od Googlu, už neplavou ve velmi vysoké prázdné ploše.</p>
+        <p xml:lang="de">HTML-E-Mails, die das ganze Fenster füllen sollen, etwa die Kontobenachrichtigungen von Google, schweben nicht mehr in einer sehr hohen leeren Fläche.</p>
+      </description>
+    </release>
     <release version="0.12.8" date="2026-12-07">
       <description>
         <p>A Proton account that cannot be opened no longer disappears from the list; it stays in the account switcher as signed out.</p>
