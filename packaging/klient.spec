@@ -80,6 +80,10 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{app_id}.meta
 %{_metainfodir}/%{app_id}.metainfo.xml
 
 %changelog
+* Mon Dec 14 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.10-1
+- A new reply that Gmail has not indexed yet is no longer missing from
+  the opened conversation
+
 * Mon Dec 14 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.9-1
 - HTML mail with heights relative to the window (height="100%", 100vh)
   no longer makes the message view grow until the text floats in empty

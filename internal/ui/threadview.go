@@ -334,6 +334,8 @@ func (m *mainView) openThread(t protonmail.Thread) {
 			metas = append([]protonmail.Summary{}, t.Messages...)
 			sort.SliceStable(metas, func(i, j int) bool { return metas[i].Time < metas[j].Time })
 			err = nil
+		} else {
+			metas = withListed(metas, t.Messages)
 		}
 		// Decrypt the newest non-draft message and every unread one.
 		expand := map[string]bool{}
@@ -1207,4 +1209,35 @@ func (m *mainView) summarize() {
 			m.summaryLabel.SetText(out)
 		})
 	}()
+}
+
+// withListed adds to a conversation the messages the list already shows but
+// the server's answer lacks. Gmail searches its own index, which takes in
+// new mail only after a while: a reply that had just arrived was in the
+// list, yet opening the conversation showed only the older messages.
+func withListed(conv, listed []protonmail.Summary) []protonmail.Summary {
+	ids := map[string]bool{}
+	ext := map[string]bool{}
+	for _, s := range conv {
+		ids[s.ID] = true
+		if s.ExternalID != "" {
+			ext[s.ExternalID] = true
+		}
+	}
+	added := false
+	for _, s := range listed {
+		if ids[s.ID] || (s.ExternalID != "" && ext[s.ExternalID]) {
+			continue
+		}
+		ids[s.ID] = true
+		if s.ExternalID != "" {
+			ext[s.ExternalID] = true
+		}
+		conv = append(conv, s)
+		added = true
+	}
+	if added {
+		sort.SliceStable(conv, func(i, j int) bool { return conv[i].Time < conv[j].Time })
+	}
+	return conv
 }

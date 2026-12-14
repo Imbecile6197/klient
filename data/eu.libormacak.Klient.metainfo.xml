@@ -95,6 +95,13 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.12.10" date="2026-12-14">
+      <description>
+        <p>New replies show up in Gmail conversations: a message already in the list is no longer missing when the conversation is opened.</p>
+        <p xml:lang="cs">Nové odpovědi se ve vláknech Gmailu zobrazí: zpráva, která už je v seznamu, po otevření vlákna nechybí.</p>
+        <p xml:lang="de">Neue Antworten erscheinen in Gmail-Unterhaltungen: Eine Nachricht, die schon in der Liste steht, fehlt beim Öffnen der Unterhaltung nicht mehr.</p>
+      </description>
+    </release>
     <release version="0.12.9" date="2026-12-14">
       <description>
         <p>HTML mail laid out to fill the whole window, such as Google's account notifications, no longer floats in a very tall empty area.</p>
