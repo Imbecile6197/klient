@@ -340,3 +340,197 @@ func TestGmailSearchProbe(t *testing.T) {
 		}
 	}
 }
+
+// Raw QUOTA answers of all Gmail accounts. Numbers only.
+func TestGmailQuotaRawProbe(t *testing.T) {
+	cfg, _ := config.Load()
+	for i := range cfg.MailServers {
+		set := cfg.MailServers[i]
+		if set.Kind != "gmail" {
+			continue
+		}
+		pw, _ := secrets.LoadMailPassword(set.ID())
+		a := &Account{set: set, password: pw, lim: defaultLimits}
+		c, err := a.dial()
+		if err != nil {
+			t.Fatal(err)
+		}
+		qs, err := c.GetQuotaRoot("INBOX").Wait()
+		t.Logf("account %d: err=%v", i, err)
+		for _, q := range qs {
+			for res, r := range q.Resources {
+				t.Logf("  root %q %s: usage %d, limit %d (units of 1 KiB → %.2f / %.2f GiB)", q.Root, res, r.Usage, r.Limit, float64(r.Usage)/1048576, float64(r.Limit)/1048576)
+			}
+		}
+		c.Close()
+	}
+}
+
+// How long UnreadCounts takes on each Gmail account. Times and folder
+// counts only.
+func TestGmailUnreadProbe(t *testing.T) {
+	cfg, _ := config.Load()
+	for i := range cfg.MailServers {
+		set := cfg.MailServers[i]
+		if set.Kind != "gmail" {
+			continue
+		}
+		pw, _ := secrets.LoadMailPassword(set.ID())
+		a, err := Open(context.Background(), set, pw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for round := 0; round < 3; round++ {
+			a.forgetUnread()
+			start := time.Now()
+			m, err := a.UnreadCounts(context.Background())
+			t.Logf("account %d round %d: %d folders in %s, err=%v", i, round, len(m), time.Since(start).Round(time.Millisecond), err)
+		}
+		a.Close()
+	}
+}
+
+// STATUS UNSEEN time per role folder on the Workspace account. Times only.
+func TestGmailStatusEachProbe(t *testing.T) {
+	cfg, _ := config.Load()
+	for i := range cfg.MailServers {
+		set := cfg.MailServers[i]
+		if set.Kind != "gmail" || i != 1 {
+			continue
+		}
+		pw, _ := secrets.LoadMailPassword(set.ID())
+		a := &Account{set: set, password: pw, lim: defaultLimits}
+		c, err := a.dial()
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.c = c
+		_ = a.loadFolders()
+		for id, mb := range a.roles {
+			start := time.Now()
+			st, err := c.Status(mb, &imap.StatusOptions{NumUnseen: true, NumMessages: true}).Wait()
+			n := uint32(0)
+			if st != nil && st.NumMessages != nil {
+				n = *st.NumMessages
+			}
+			t.Logf("role %s: %d messages, %s, err=%v", id, n, time.Since(start).Round(time.Millisecond), err)
+		}
+		for j, u := range a.userBoxes {
+			mb, _ := a.mailboxOf(u.ID)
+			start := time.Now()
+			_, err := c.Status(mb, &imap.StatusOptions{NumUnseen: true}).Wait()
+			t.Logf("user box %d: %s, err=%v", j, time.Since(start).Round(time.Millisecond), err)
+		}
+		c.Close()
+	}
+}
+
+func TestGmailStatusPipelineProbe(t *testing.T) {
+	cfg, _ := config.Load()
+	if len(cfg.MailServers) < 2 {
+		t.Skip()
+	}
+	set := cfg.MailServers[1]
+	pw, _ := secrets.LoadMailPassword(set.ID())
+	a := &Account{set: set, password: pw, lim: defaultLimits}
+	c, err := a.dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.c = c
+	_ = a.loadFolders()
+	var boxes []string
+	for _, mb := range a.roles {
+		boxes = append(boxes, mb)
+	}
+	for round := 0; round < 2; round++ {
+		start := time.Now()
+		for _, mb := range boxes {
+			_, _ = c.Status(mb, &imap.StatusOptions{NumUnseen: true}).Wait()
+		}
+		t.Logf("one by one: %s", time.Since(start).Round(time.Millisecond))
+		start = time.Now()
+		var cmds []*imapclient.StatusCommand
+		for _, mb := range boxes {
+			cmds = append(cmds, c.Status(mb, &imap.StatusOptions{NumUnseen: true}))
+		}
+		for _, cmd := range cmds {
+			_, _ = cmd.Wait()
+		}
+		t.Logf("all at once: %s", time.Since(start).Round(time.Millisecond))
+	}
+	start := time.Now()
+	m, err := a.countUnread()
+	t.Logf("countUnread: %d in %s (%v)", len(m), time.Since(start).Round(time.Millisecond), err)
+	start = time.Now()
+	m, err = a.countUnread()
+	t.Logf("countUnread again: %d in %s (%v)", len(m), time.Since(start).Round(time.Millisecond), err)
+	c.Close()
+	a.Close()
+}
+
+// Storage as Klient shows it, for every Gmail account. Sizes only.
+func TestGmailStorageProbe(t *testing.T) {
+	cfg, _ := config.Load()
+	for i := range cfg.MailServers {
+		set := cfg.MailServers[i]
+		if set.Kind != "gmail" {
+			continue
+		}
+		pw, _ := secrets.LoadMailPassword(set.ID())
+		a, err := Open(context.Background(), set, pw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		err = a.RefreshUser(context.Background())
+		st := a.Storage()
+		t.Logf("account %d: used %.1f MiB, limit %.1f GiB, in %s, err=%v", i, float64(st.Used)/1048576, float64(st.Max)/(1<<30), time.Since(start).Round(time.Millisecond), err)
+		a.Close()
+	}
+}
+
+// Where opening a conversation spends its time. Times only.
+func TestGmailOpenStepsProbe(t *testing.T) {
+	cfg, _ := config.Load()
+	for i := range cfg.MailServers {
+		set := cfg.MailServers[i]
+		if set.Kind != "gmail" {
+			continue
+		}
+		pw, _ := secrets.LoadMailPassword(set.ID())
+		a, err := Open(context.Background(), set, pw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.cache = nil // always ask the server; never touch the user's cache
+		ctx := context.Background()
+		for round := 0; round < 2; round++ {
+			start := time.Now()
+			list, err := a.List(ctx, protonmail.InboxID, 0, 50)
+			t.Logf("account %d round %d: List %d in %s (%v)", i, round, len(list), time.Since(start).Round(time.Millisecond), err)
+			if len(list) == 0 {
+				break
+			}
+			m := list[round%len(list)]
+			start = time.Now()
+			th, err := a.ThreadMessages(ctx, m.ConversationID, false)
+			t.Logf("  ThreadMessages %d in %s (%v)", len(th), time.Since(start).Round(time.Millisecond), err)
+			start = time.Now()
+			_, _, err = a.raw(ctx, m.ID)
+			t.Logf("  raw in %s (%v)", time.Since(start).Round(time.Millisecond), err)
+		}
+		_ = a.with(func(c *imapclient.Client) error {
+			for _, mb := range []string{"INBOX", a.roles[protonmail.AllMailID], "INBOX", "INBOX"} {
+				start := time.Now()
+				_, err := c.Select(mb, nil).Wait()
+				t.Logf("  SELECT (all mail=%v): %s (%v)", mb != "INBOX", time.Since(start).Round(time.Millisecond), err)
+			}
+			start := time.Now()
+			err := c.Noop().Wait()
+			t.Logf("  NOOP: %s (%v)", time.Since(start).Round(time.Millisecond), err)
+			return nil
+		})
+		a.Close()
+	}
+}

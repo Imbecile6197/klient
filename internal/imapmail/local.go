@@ -84,6 +84,12 @@ func (a *Account) ThreadMessages(ctx context.Context, conversationID string, inc
 		return nil, nil
 	}
 	folders := []string{protonmail.InboxID, protonmail.SentID, protonmail.ArchiveID, protonmail.SnoozedID}
+	if a.gmail() {
+		// Gmail's archive is All Mail, which also holds the sent mail:
+		// searching Sent as well only costs time. Inbox and snoozed copies
+		// come first, so that those are the ones shown.
+		folders = []string{protonmail.InboxID, protonmail.SnoozedID, protonmail.AllMailID}
+	}
 	if includeHidden {
 		folders = append(folders, protonmail.TrashID, protonmail.SpamID)
 	}
@@ -98,13 +104,17 @@ func (a *Account) ThreadMessages(ctx context.Context, conversationID string, inc
 			if err != nil {
 				continue
 			}
-			sel, err := c.Select(mb, nil).Wait()
+			// Both sent at once: one round trip less per folder. The server
+			// answers them in order, so the search runs in mb.
+			selCmd := c.Select(mb, nil)
+			searchCmd := c.UIDSearch(criteria, nil)
+			sel, err := selCmd.Wait()
+			res, serr := searchCmd.Wait()
 			if err != nil {
-				continue
+				continue // the search ran in the previous folder: ignore it
 			}
-			res, err := c.UIDSearch(criteria, nil).Wait()
-			if err != nil {
-				return err
+			if serr != nil {
+				return serr
 			}
 			found, err := a.fetchUIDs(c, mb, sel.UIDValidity, pageOf(res.AllUIDs(), 0, 150))
 			if err != nil {

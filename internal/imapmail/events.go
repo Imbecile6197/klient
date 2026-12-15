@@ -19,6 +19,15 @@ import (
 // For every new unread message onNew runs first – Klient holds it until the
 // spam filter has judged it – and only then onChange refreshes the lists.
 func (a *Account) Events(ctx context.Context, onNew func(protonmail.Summary), onChange func()) error {
+	// New or changed mail makes the remembered unread counts stale.
+	if onNew != nil {
+		next := onNew
+		onNew = func(s protonmail.Summary) { a.forgetUnread(); next(s) }
+	}
+	if onChange != nil {
+		next := onChange
+		onChange = func() { a.forgetUnread(); next() }
+	}
 	go a.localLoop(ctx, onChange)
 	go func() {
 		// The time limits are read once, here, so that tests can set them.

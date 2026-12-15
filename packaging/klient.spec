@@ -80,6 +80,11 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{app_id}.meta
 %{_metainfodir}/%{app_id}.metainfo.xml
 
 %changelog
+* Tue Dec 15 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.12-1
+- Faster Gmail conversations and unread counts
+- Mail size instead of placeholder quota on Google Workspace
+- A sent draft no longer reopens; toasts in the message window in front
+
 * Mon Dec 14 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.11-1
 - Newest message of a conversation on top
 - Gmail conversations, labels and search via Gmail's IMAP extensions

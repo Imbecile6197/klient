@@ -114,6 +114,12 @@ type App struct {
 	app    *adw.Application
 	win    *adw.ApplicationWindow
 	toasts *adw.ToastOverlay
+	// open message windows, for toasts that would be hidden behind them
+	composeWins []composeWin
+	// drafts sent or discarded in this session, not to be opened again
+	sentDrafts map[string]bool
+	// drafts being loaded to be opened
+	openingDrafts map[string]bool
 	// prefs is the open Preferences dialog; toasts go into it while it
 	// covers the window, or they would be hidden underneath.
 	prefs *adw.PreferencesDialog
@@ -518,7 +524,32 @@ func (a *App) addToast(t *adw.Toast) {
 		a.prefs.AddToast(t)
 		return
 	}
+	// A message window covers the main window: show the toast in the one
+	// in front (the focused one, else the newest still open).
+	var front *adw.ToastOverlay
+	open := a.composeWins[:0]
+	for _, w := range a.composeWins {
+		if !w.win.IsVisible() {
+			continue
+		}
+		open = append(open, w)
+		if front == nil || w.win.IsActive() {
+			front = w.toasts
+		}
+	}
+	a.composeWins = open
+	if front != nil && !a.gtkWindow().IsActive() {
+		front.AddToast(t)
+		return
+	}
 	a.toasts.AddToast(t)
+}
+
+// composeWin is an open message window with its own toast area.
+type composeWin struct {
+	win     *adw.Window
+	toasts  *adw.ToastOverlay
+	draftID string // the draft it was opened from, if any
 }
 
 func (a *App) quit() {

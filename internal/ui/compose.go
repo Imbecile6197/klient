@@ -168,9 +168,24 @@ func parseMailto(uri string) (to string, q url.Values, ok bool) {
 
 // openDraft loads a saved draft into the composer.
 func (a *App) openDraft(id string) {
+	// Already open: bring that window to the front instead of a second one.
+	for _, w := range a.composeWins {
+		if w.draftID == id && w.win.IsVisible() {
+			w.win.Present()
+			return
+		}
+	}
+	if a.sentDrafts[id] || a.openingDrafts[id] {
+		return // sent or discarded (the list has not caught up), or loading
+	}
+	if a.openingDrafts == nil {
+		a.openingDrafts = map[string]bool{}
+	}
+	a.openingDrafts[id] = true
 	go func() {
 		d, _, err := a.acc.OpenDraft(a.ctx, id)
 		ui(func() {
+			delete(a.openingDrafts, id)
 			if err != nil {
 				a.toast(i18n.T("The draft could not be opened: ") + err.Error())
 				return
@@ -648,6 +663,7 @@ func (a *App) composerFor(acc mailbox.Account, d *protonmail.Draft, orig *proton
 				if err != nil {
 					// Nothing written is lost: the message waits in the Outbox.
 					sent = true
+					a.forgetDraft(d.ID)
 					win.Close()
 					it := a.addToOutbox(acc, d, err)
 					if ce := certError(err); ce != nil {
@@ -664,6 +680,7 @@ func (a *App) composerFor(acc mailbox.Account, d *protonmail.Draft, orig *proton
 					a.filter.RecordContact(ad.Address)
 				}
 				sent = true
+				a.forgetDraft(d.ID)
 				win.Close()
 				switch {
 				case !d.DeliveryTime.IsZero() && !acc.Caps().ServerSchedule:
@@ -819,6 +836,7 @@ func (a *App) composerFor(acc mailbox.Account, d *protonmail.Draft, orig *proton
 				return
 			}
 			sent = true // nothing to save on close
+			a.forgetDraft(d.ID)
 			if d.ID != "" {
 				id := d.ID
 				go func() { _ = acc.DeleteDraft(a.ctx, id) }()
@@ -885,6 +903,7 @@ func (a *App) composerFor(acc mailbox.Account, d *protonmail.Draft, orig *proton
 		gtk.NewCallbackAction(func(gtk.Widgetter, *glib.Variant) bool { win.Close(); return true })))
 	win.AddController(sc)
 
+	a.composeWins = append(a.composeWins, composeWin{win: win, toasts: toasts, draftID: d.ID})
 	win.Present()
 	switch {
 	case d.ID == "" && len(d.To) == 0:
@@ -1025,4 +1044,16 @@ func shortFP(fp string) string {
 		return "…" + fp[len(fp)-16:]
 	}
 	return fp
+}
+
+// forgetDraft remembers that a draft was sent or discarded, so that the
+// message list, which may still show it for a moment, does not reopen it.
+func (a *App) forgetDraft(id string) {
+	if id == "" {
+		return
+	}
+	if a.sentDrafts == nil {
+		a.sentDrafts = map[string]bool{}
+	}
+	a.sentDrafts[id] = true
 }

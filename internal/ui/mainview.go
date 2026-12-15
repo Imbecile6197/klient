@@ -576,6 +576,11 @@ func (m *mainView) buildList() gtk.Widgetter {
 		if i < 0 || i >= len(m.items) || m.isOpen(m.items[i]) {
 			return
 		}
+		// A draft opens a message window: only on a click or Enter, not
+		// when the row merely gets selected (also after a refresh).
+		if t := m.items[i]; len(t.Messages) == 1 && t.Latest.IsDraft() {
+			return
+		}
 		m.cancelPendingOpen()
 		m.pendingOpen = glib.TimeoutAdd(250, func() bool {
 			m.pendingOpen = 0

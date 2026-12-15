@@ -2,6 +2,7 @@ package imapmail
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -74,5 +75,37 @@ func TestBackgroundListWorks(t *testing.T) {
 	}
 	if _, err := acc.UnreadCounts(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Callers asking for unread counts at the same time share one answer, and
+// marking a message read makes the next call ask again.
+func TestUnreadCountsShared(t *testing.T) {
+	set, u, _ := startServers(t)
+	appendMsg(t, u, "INBOX", hello)
+	acc, err := Open(context.Background(), set, "tajne")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer acc.Close()
+	var wg sync.WaitGroup
+	for i := 0; i < 5; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			m, err := acc.UnreadCounts(context.Background())
+			if err != nil || m[protonmail.InboxID] != 1 {
+				t.Errorf("counts %v %v", m, err)
+			}
+		}()
+	}
+	wg.Wait()
+	list, _ := acc.List(context.Background(), protonmail.InboxID, 0, 10)
+	if err := acc.MarkRead(context.Background(), list[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	m, err := acc.UnreadCounts(context.Background())
+	if err != nil || m[protonmail.InboxID] != 0 {
+		t.Fatalf("after reading: %v %v", m, err)
 	}
 }

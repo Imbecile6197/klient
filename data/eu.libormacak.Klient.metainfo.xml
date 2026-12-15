@@ -95,6 +95,13 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.12.12" date="2026-12-15">
+      <description>
+        <p>Faster Gmail: opening conversations and unread counts ask the server less. Google Workspace shows the size of the mail instead of placeholder numbers. A sent draft no longer reopens, and toasts appear in a message window in front instead of behind it.</p>
+        <p xml:lang="cs">Rychlejší Gmail: otevírání vláken a počty nepřečtených se serveru ptají méně. Google Workspace ukazuje velikost pošty místo zástupných čísel. Odeslaný koncept se znovu neotevře a oznámení se ukáží v okně zprávy v popředí, ne za ním.</p>
+        <p xml:lang="de">Schnelleres Gmail: Öffnen von Unterhaltungen und Ungelesen-Zähler fragen den Server seltener. Google Workspace zeigt die Größe der Mails statt Platzhalterzahlen. Ein gesendeter Entwurf öffnet sich nicht erneut, und Meldungen erscheinen in einem Nachrichtenfenster im Vordergrund statt dahinter.</p>
+      </description>
+    </release>
     <release version="0.12.11" date="2026-12-14">
       <description>
         <p>The newest message of a conversation is shown on top. Gmail conversations, labels and search now use Gmail's own extensions. Opening a message no longer waits for background work, and quitting no longer hangs on a slow server.</p>

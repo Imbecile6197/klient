@@ -53,6 +53,8 @@ type Account struct {
 	// A second command connection for background work (spam checks, the
 	// offline cache, quota, unread counts): Gmail sometimes takes 10 s and
 	// more to answer, and opening a message waited behind that.
+	unread unreadState
+
 	bgMu   sync.Mutex
 	bgBusy busyInfo
 	bgC    *imapclient.Client
@@ -885,6 +887,7 @@ func (a *Account) Search(ctx context.Context, folderID, query string, maxMessage
 // ---- Flags and moving ------------------------------------------------------------
 
 func (a *Account) store(ids []string, op imap.StoreFlagsOp, flag imap.Flag) error {
+	defer a.forgetUnread()
 	groups, err := groupIDs(ids)
 	if err != nil {
 		return err
@@ -932,6 +935,7 @@ func (a *Account) SetLabel(ctx context.Context, labelID string, on bool, ids ...
 
 // Move moves messages to a folder (MOVE, or COPY + delete on old servers).
 func (a *Account) Move(ctx context.Context, folderID string, ids ...string) error {
+	defer a.forgetUnread()
 	groups, err := groupIDs(ids)
 	if err != nil {
 		return err
@@ -1001,7 +1005,76 @@ func (a *Account) deleteIDs(ids ...string) error {
 }
 
 // UnreadCounts returns unread messages of the inbox, system and user folders.
+// UnreadCounts asks the server for the unread count of every folder. Several
+// parts of the window ask at about the same time: they share one answer,
+// and an answer from the last few seconds is reused.
 func (a *Account) UnreadCounts(ctx context.Context) (map[string]int, error) {
+	a.unread.mu.Lock()
+	if a.unread.last != nil && time.Since(a.unread.at) < unreadReuse {
+		out := copyCounts(a.unread.last)
+		a.unread.mu.Unlock()
+		return out, nil
+	}
+	call := a.unread.running
+	if call == nil {
+		call = &unreadCall{done: make(chan struct{})}
+		a.unread.running = call
+		gen := a.unread.gen
+		go func() {
+			call.out, call.err = a.countUnread()
+			a.unread.mu.Lock()
+			a.unread.running = nil
+			// Not kept if messages changed meanwhile.
+			if call.err == nil && gen == a.unread.gen {
+				a.unread.last, a.unread.at = call.out, time.Now()
+			}
+			a.unread.mu.Unlock()
+			close(call.done)
+		}()
+	}
+	a.unread.mu.Unlock()
+	select {
+	case <-call.done:
+		return copyCounts(call.out), call.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+const unreadReuse = 5 * time.Second
+
+type unreadCall struct {
+	done chan struct{}
+	out  map[string]int
+	err  error
+}
+
+type unreadState struct {
+	mu      sync.Mutex
+	running *unreadCall
+	last    map[string]int
+	at      time.Time
+	gen     int // bumped by forgetUnread
+}
+
+func copyCounts(m map[string]int) map[string]int {
+	out := make(map[string]int, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+// forgetUnread makes the next UnreadCounts ask the server again (after
+// marking messages read or moving them).
+func (a *Account) forgetUnread() {
+	a.unread.mu.Lock()
+	a.unread.last = nil
+	a.unread.gen++
+	a.unread.mu.Unlock()
+}
+
+func (a *Account) countUnread() (map[string]int, error) {
 	out := map[string]int{}
 	err := a.withBg(func(c *imapclient.Client) error {
 		boxes := map[string]string{}
@@ -1019,8 +1092,17 @@ func (a *Account) UnreadCounts(ctx context.Context) (map[string]int, error) {
 				boxes[u.ID] = mb
 			}
 		}
+		if a.gmail() {
+			// Counting all mail is Gmail's slowest answer and is not shown.
+			delete(boxes, protonmail.AllMailID)
+		}
+		// All questions at once instead of one round trip per folder.
+		cmds := map[string]*imapclient.StatusCommand{}
 		for id, mb := range boxes {
-			st, err := c.Status(mb, &imap.StatusOptions{NumUnseen: true}).Wait()
+			cmds[id] = c.Status(mb, &imap.StatusOptions{NumUnseen: true})
+		}
+		for id, cmd := range cmds {
+			st, err := cmd.Wait()
 			if err != nil {
 				continue
 			}
@@ -1047,6 +1129,11 @@ func (a *Account) refreshQuota(c *imapclient.Client) {
 	}
 	for _, q := range qs {
 		if r, ok := q.Resources[imap.QuotaResourceStorage]; ok {
+			if !plausibleQuota(r.Usage, r.Limit) {
+				// Google Workspace reports its pooled storage as no usage
+				// and a limit of exabytes: say nothing rather than that.
+				return
+			}
 			a.meta.Lock()
 			defer a.meta.Unlock()
 			a.quota = protonmail.StorageInfo{
@@ -1055,6 +1142,12 @@ func (a *Account) refreshQuota(c *imapclient.Client) {
 			}
 		}
 	}
+}
+
+// plausibleQuota tells real numbers (in KiB) from placeholders.
+func plausibleQuota(usage, limit int64) bool {
+	const pib = 1 << 40 // KiB
+	return limit > 0 && limit < pib && usage > 0
 }
 
 func (a *Account) Storage() protonmail.StorageInfo {
@@ -1069,8 +1162,14 @@ func (a *Account) RefreshUser(ctx context.Context) error {
 		a.meta.RLock()
 		known := a.quota.Max > 0
 		a.meta.RUnlock()
-		if !known {
-			a.measureSize(c) // servers without QUOTA (e.g. Seznam)
+		// Servers without QUOTA (e.g. Seznam) or with a made-up one
+		// (Google Workspace): add up the message sizes. Gmail's all-mail
+		// folder is large, so that is done once an hour there.
+		a.meta.RLock()
+		recent := time.Since(a.quota.Updated) < time.Hour
+		a.meta.RUnlock()
+		if !known && !(a.gmail() && recent) {
+			a.measureSize(c)
 		}
 		return nil
 	})
@@ -1081,6 +1180,18 @@ func (a *Account) RefreshUser(ctx context.Context) error {
 func (a *Account) measureSize(c *imapclient.Client) {
 	a.meta.RLock()
 	var boxes []string
+	if a.gmail() {
+		// Every message is in all mail once, whatever its labels; only
+		// spam and the trash are outside it.
+		for _, id := range []string{protonmail.AllMailID, protonmail.SpamID, protonmail.TrashID} {
+			if mb, ok := a.roles[id]; ok {
+				boxes = append(boxes, mb)
+			}
+		}
+		a.meta.RUnlock()
+		a.addSizes(c, boxes)
+		return
+	}
 	for _, mb := range a.roles {
 		boxes = append(boxes, mb)
 	}
@@ -1090,6 +1201,10 @@ func (a *Account) measureSize(c *imapclient.Client) {
 		}
 	}
 	a.meta.RUnlock()
+	a.addSizes(c, boxes)
+}
+
+func (a *Account) addSizes(c *imapclient.Client, boxes []string) {
 	var total int64
 	for _, mb := range boxes {
 		if c.Caps().Has(imap.CapStatusSize) {

@@ -38,18 +38,22 @@ func (a *Account) raw(ctx context.Context, id string) ([]byte, protonmail.Summar
 	var body []byte
 	var meta protonmail.Summary
 	err = a.withCtx(ctx, func(c *imapclient.Client) error {
-		sel, err := c.Select(ref.mailbox, nil).Wait()
+		opts := *a.metaOpts(c)
+		opts.BodySection = []*imap.FetchItemBodySection{{Peek: true}}
+		// Both sent at once: one round trip less. The answer is used
+		// only if the folder was selected and has not changed.
+		selCmd := c.Select(ref.mailbox, nil)
+		fetchCmd := c.Fetch(imap.UIDSetNum(ref.uid), &opts)
+		sel, err := selCmd.Wait()
+		msgs, ferr := fetchCmd.Collect()
 		if err != nil {
 			return err
 		}
 		if sel.UIDValidity != ref.uidValidity {
 			return errors.New(i18n.T("the message is no longer on the server (the folder has changed); refresh the list"))
 		}
-		opts := *a.metaOpts(c)
-		opts.BodySection = []*imap.FetchItemBodySection{{Peek: true}}
-		msgs, err := c.Fetch(imap.UIDSetNum(ref.uid), &opts).Collect()
-		if err != nil {
-			return err
+		if ferr != nil {
+			return ferr
 		}
 		if len(msgs) == 0 {
 			return errors.New(i18n.T("the message is no longer on the server"))

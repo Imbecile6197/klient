@@ -59,3 +59,19 @@ func TestGmailQuery(t *testing.T) {
 		}
 	}
 }
+
+func TestPlausibleQuota(t *testing.T) {
+	for _, c := range []struct {
+		usage, limit int64
+		want         bool
+	}{
+		{96468992, 419430400, true},  // Gmail: 92 of 400 GiB
+		{0, 7881299347898368, false}, // Google Workspace pooled storage
+		{5, 0, false},
+		{0, 1048576, false},
+	} {
+		if got := plausibleQuota(c.usage, c.limit); got != c.want {
+			t.Errorf("%d/%d: %v", c.usage, c.limit, got)
+		}
+	}
+}
