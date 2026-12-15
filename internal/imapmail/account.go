@@ -53,7 +53,8 @@ type Account struct {
 	// A second command connection for background work (spam checks, the
 	// offline cache, quota, unread counts): Gmail sometimes takes 10 s and
 	// more to answer, and opening a message waited behind that.
-	unread unreadState
+	unread    unreadState
+	measuring atomic.Bool // measureSize is running
 
 	bgMu   sync.Mutex
 	bgBusy busyInfo
@@ -254,8 +255,16 @@ func (a *Account) conn() (*imapclient.Client, error) {
 // with runs f on the command connection, retrying once after a dropped
 // connection.
 func (a *Account) with(f func(c *imapclient.Client) error) error {
+	return a.withFg(context.Background(), f)
+}
+
+// withFg is with, but gives up waiting for the connection when ctx ends:
+// a message the user has already left does not hold up the next one.
+func (a *Account) withFg(ctx context.Context, f func(c *imapclient.Client) error) error {
 	asked := time.Now()
-	a.mu.Lock()
+	if err := lockCtx(ctx, &a.mu); err != nil {
+		return err
+	}
 	defer a.mu.Unlock()
 	a.busy.took(a.set.Email, asked)
 	defer a.busy.released(a.set.Email)
@@ -283,7 +292,34 @@ func (a *Account) withCtx(ctx context.Context, f func(c *imapclient.Client) erro
 	if mailbox.IsBackground(ctx) {
 		return a.withBg(f)
 	}
-	return a.with(f)
+	return a.withFg(ctx, f)
+}
+
+// lockCtx locks mu, or returns ctx's error if ctx ends first. A lock that
+// arrives after giving up is released at once.
+func lockCtx(ctx context.Context, mu *sync.Mutex) error {
+	if ctx.Done() == nil {
+		mu.Lock()
+		return nil
+	}
+	if mu.TryLock() {
+		return nil
+	}
+	got := make(chan struct{})
+	go func() {
+		mu.Lock()
+		close(got)
+	}()
+	select {
+	case <-got:
+		return nil
+	case <-ctx.Done():
+		go func() {
+			<-got
+			mu.Unlock()
+		}()
+		return ctx.Err()
+	}
 }
 
 // withBg runs f on the background connection, retrying once after a
@@ -1157,27 +1193,38 @@ func (a *Account) Storage() protonmail.StorageInfo {
 }
 
 func (a *Account) RefreshUser(ctx context.Context) error {
-	return a.withBg(func(c *imapclient.Client) error {
+	err := a.withBg(func(c *imapclient.Client) error {
 		a.refreshQuota(c)
-		a.meta.RLock()
-		known := a.quota.Max > 0
-		a.meta.RUnlock()
-		// Servers without QUOTA (e.g. Seznam) or with a made-up one
-		// (Google Workspace): add up the message sizes. Gmail's all-mail
-		// folder is large, so that is done once an hour there.
-		a.meta.RLock()
-		recent := time.Since(a.quota.Updated) < time.Hour
-		a.meta.RUnlock()
-		if !known && !(a.gmail() && recent) {
-			a.measureSize(c)
-		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	// Servers without QUOTA (e.g. Seznam) or with a made-up one
+	// (Google Workspace): add up the message sizes. Gmail's all-mail
+	// folder is large, so that is done once an hour there.
+	a.meta.RLock()
+	known := a.quota.Max > 0
+	recent := time.Since(a.quota.Updated) < time.Hour
+	a.meta.RUnlock()
+	if !known && !(a.gmail() && recent) {
+		a.measureSize(ctx)
+	}
+	return nil
 }
+
+// sizeChunk is how many messages one FETCH RFC822.SIZE asks for. The
+// connection is released between chunks, so a large folder does not keep
+// unread counts and syncing waiting.
+const sizeChunk = 2000
 
 // measureSize adds up the size of all folders when the server does not
 // report a quota: the UI then shows the used space without a limit.
-func (a *Account) measureSize(c *imapclient.Client) {
+func (a *Account) measureSize(ctx context.Context) {
+	if !a.measuring.CompareAndSwap(false, true) {
+		return
+	}
+	defer a.measuring.Store(false)
 	a.meta.RLock()
 	var boxes []string
 	if a.gmail() {
@@ -1188,46 +1235,77 @@ func (a *Account) measureSize(c *imapclient.Client) {
 				boxes = append(boxes, mb)
 			}
 		}
-		a.meta.RUnlock()
-		a.addSizes(c, boxes)
-		return
-	}
-	for _, mb := range a.roles {
-		boxes = append(boxes, mb)
-	}
-	for _, u := range a.userBoxes {
-		if mb, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(u.ID, "f.")); err == nil {
-			boxes = append(boxes, string(mb))
+	} else {
+		for _, mb := range a.roles {
+			boxes = append(boxes, mb)
+		}
+		for _, u := range a.userBoxes {
+			if mb, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(u.ID, "f.")); err == nil {
+				boxes = append(boxes, string(mb))
+			}
 		}
 	}
 	a.meta.RUnlock()
-	a.addSizes(c, boxes)
-}
-
-func (a *Account) addSizes(c *imapclient.Client, boxes []string) {
-	var total int64
-	for _, mb := range boxes {
-		if c.Caps().Has(imap.CapStatusSize) {
-			if st, err := c.Status(mb, &imap.StatusOptions{Size: true}).Wait(); err == nil && st.Size != nil {
-				total += *st.Size
-				continue
-			}
-		}
-		sel, err := c.Select(mb, nil).Wait()
-		if err != nil || sel.NumMessages == 0 {
-			continue
-		}
-		var set imap.SeqSet
-		set.AddRange(1, sel.NumMessages)
-		msgs, err := c.Fetch(set, &imap.FetchOptions{RFC822Size: true}).Collect()
-		if err != nil {
-			continue
-		}
-		for _, m := range msgs {
-			total += m.RFC822Size
-		}
+	total, ok := a.addSizes(ctx, boxes)
+	if !ok {
+		return // cut short: keep the previous figure
 	}
 	a.meta.Lock()
 	a.quota = protonmail.StorageInfo{Used: uint64(total), Mail: uint64(total), Updated: time.Now()}
 	a.meta.Unlock()
+}
+
+// addSizes sums the sizes of the messages in boxes, holding the background
+// connection for one folder status or one chunk of messages at a time.
+func (a *Account) addSizes(ctx context.Context, boxes []string) (int64, bool) {
+	var total int64
+	for _, mb := range boxes {
+		var n uint32
+		done := false
+		err := a.withBg(func(c *imapclient.Client) error {
+			if c.Caps().Has(imap.CapStatusSize) {
+				if st, err := c.Status(mb, &imap.StatusOptions{Size: true}).Wait(); err == nil && st.Size != nil {
+					total += *st.Size
+					done = true
+					return nil
+				}
+			}
+			st, err := c.Status(mb, &imap.StatusOptions{NumMessages: true}).Wait()
+			if err == nil && st.NumMessages != nil {
+				n = *st.NumMessages
+			}
+			return nil
+		})
+		if err != nil || ctx.Err() != nil {
+			return 0, false
+		}
+		if done {
+			continue
+		}
+		for from := uint32(1); from <= n; from += sizeChunk {
+			to := min(from+sizeChunk-1, n)
+			err := a.withBg(func(c *imapclient.Client) error {
+				var set imap.SeqSet
+				set.AddRange(from, to)
+				selCmd := c.Select(mb, &imap.SelectOptions{ReadOnly: true})
+				fetchCmd := c.Fetch(set, &imap.FetchOptions{RFC822Size: true})
+				if _, err := selCmd.Wait(); err != nil {
+					_, _ = fetchCmd.Collect()
+					return nil
+				}
+				msgs, err := fetchCmd.Collect()
+				if err != nil {
+					return nil
+				}
+				for _, m := range msgs {
+					total += m.RFC822Size
+				}
+				return nil
+			})
+			if err != nil || ctx.Err() != nil {
+				return 0, false
+			}
+		}
+	}
+	return total, true
 }

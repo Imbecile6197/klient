@@ -305,8 +305,13 @@ func (m *mainView) openThread(t protonmail.Thread) {
 	includeHidden := m.folder.ID == protonmail.TrashID || m.folder.ID == protonmail.SpamID
 	useConv := m.threadsOn() && t.ConversationID != ""
 
+	// Another conversation opened: stop waiting for the previous one.
+	if m.openCancel != nil {
+		m.openCancel()
+	}
+	ctx, cancel := context.WithTimeout(m.a.ctx, 90*time.Second)
+	m.openCancel = cancel
 	go func() {
-		ctx, cancel := context.WithTimeout(m.a.ctx, 90*time.Second)
 		defer cancel()
 		started := time.Now()
 		// The message clicked is needed in any case: fetch it while the

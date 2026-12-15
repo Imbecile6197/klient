@@ -81,7 +81,9 @@ type mainView struct {
 	thread  *threadState         // conversation open in the reader
 	current *protonmail.Message  // newest loaded message of that conversation
 	loadSeq int
-	pending bool
+	// openCancel stops loading the conversation opened before
+	openCancel context.CancelFunc
+	pending    bool
 	// The list is being rebuilt: selection changes are not the user's.
 	quietSelect bool
 	// A conversation selected with the keyboard opens after a short pause.

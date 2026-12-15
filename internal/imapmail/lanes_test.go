@@ -109,3 +109,30 @@ func TestUnreadCountsShared(t *testing.T) {
 		t.Fatalf("after reading: %v %v", m, err)
 	}
 }
+
+func TestLockCtxGivesUp(t *testing.T) {
+	var mu sync.Mutex
+	mu.Lock()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := lockCtx(ctx, &mu); err == nil {
+		t.Fatal("got the lock while it was held")
+	}
+	mu.Unlock()
+	// The lock taken after giving up must have been released again.
+	done := make(chan struct{})
+	go func() {
+		mu.Lock()
+		mu.Unlock()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("lock not released after giving up")
+	}
+	if err := lockCtx(context.Background(), &mu); err != nil {
+		t.Fatal(err)
+	}
+	mu.Unlock()
+}

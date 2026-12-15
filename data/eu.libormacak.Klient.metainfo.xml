@@ -95,6 +95,13 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.12.13" date="2026-12-15">
+      <description>
+        <p>No wait after starting with Google Workspace: the size of the mail is added up in small steps. Opening another message stops waiting for the one you left.</p>
+        <p xml:lang="cs">Žádné čekání po startu u Google Workspace: velikost pošty se sčítá po malých částech. Otevření další zprávy přestane čekat na tu, kterou jste opustili.</p>
+        <p xml:lang="de">Kein Warten nach dem Start mit Google Workspace: Die Größe der Mails wird in kleinen Schritten gezählt. Das Öffnen einer weiteren Nachricht wartet nicht mehr auf die verlassene.</p>
+      </description>
+    </release>
     <release version="0.12.12" date="2026-12-15">
       <description>
         <p>Faster Gmail: opening conversations and unread counts ask the server less. Google Workspace shows the size of the mail instead of placeholder numbers. A sent draft no longer reopens, and toasts appear in a message window in front instead of behind it.</p>

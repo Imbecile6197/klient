@@ -80,6 +80,10 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{app_id}.meta
 %{_metainfodir}/%{app_id}.metainfo.xml
 
 %changelog
+* Tue Dec 15 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.13-1
+- No wait after start on Google Workspace: mail size measured in steps
+- Opening another message stops waiting for the one left
+
 * Tue Dec 15 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.12-1
 - Faster Gmail conversations and unread counts
 - Mail size instead of placeholder quota on Google Workspace
