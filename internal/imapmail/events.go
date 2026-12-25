@@ -82,6 +82,7 @@ func notify(ch chan struct{}) {
 // mail arriving while the watching reconnects is not skipped.
 type watchState struct {
 	uid           imap.UID
+	validity      uint32 // UIDVALIDITY that uid belongs to
 	set           bool
 	renew, answer time.Duration
 }
@@ -123,10 +124,9 @@ func (a *Account) watch(ctx context.Context, last *watchState, onNew func(proton
 		return err
 	}
 	defer c.Close()
-	go func() {
-		<-ctx.Done()
-		c.Close()
-	}()
+	// Ends with this connection, not only with the account: one was left
+	// behind for every reconnect.
+	defer context.AfterFunc(ctx, func() { c.Close() })()
 	if a.StartedOffline() {
 		// Klient started without a connection and it is back: read the
 		// folders again and let the window refresh (banner, folders, list).
@@ -153,6 +153,15 @@ func (a *Account) watch(ctx context.Context, last *watchState, onNew func(proton
 	if err != nil {
 		return err
 	}
+
+	if last.validity != 0 && last.validity != sel.UIDValidity {
+		// The server numbered the inbox anew: the old UID means nothing.
+		last.uid = 0
+		if sel.UIDNext > 0 {
+			last.uid = sel.UIDNext - 1
+		}
+	}
+	last.validity = sel.UIDValidity
 
 	fetchNew := func() error {
 		set := imap.UIDSet{imap.UIDRange{Start: last.uid + 1, Stop: 0}} // lastUID+1:*

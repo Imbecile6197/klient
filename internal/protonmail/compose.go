@@ -61,6 +61,16 @@ type Draft struct {
 	SignExternal bool
 	// DeliveryTime schedules the message on the server; zero sends now.
 	DeliveryTime time.Time
+
+	// InReplyTo and References keep a saved IMAP draft in its thread
+	// (Message-IDs; used when ParentID is not known).
+	InReplyTo  string
+	References []string
+	// Delivered are the addresses that got the message in an attempt that
+	// failed for the others: sending again leaves them out.
+	Delivered []string
+	// Unsaved: the copy on the server may be older than this draft.
+	Unsaved bool
 }
 
 func (a *Account) fromAddress(id string) (*mail.Address, error) {

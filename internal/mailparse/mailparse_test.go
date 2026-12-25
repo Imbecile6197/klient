@@ -65,3 +65,45 @@ func TestDisplayAddress(t *testing.T) {
 		}
 	}
 }
+
+// Nothing of a message may disappear without a trace.
+func TestParseKeepsAllParts(t *testing.T) {
+	part := func(h, body string) string { return "--XX\r\n" + h + "\r\n\r\n" + body + "\r\n" }
+	mixed := func(parts ...string) Body {
+		return Parse([]byte("Content-Type: multipart/mixed; boundary=XX\r\n\r\n"+strings.Join(parts, "")+"--XX--\r\n"), "multipart/mixed")
+	}
+	// Apple Mail: text, a picture, more text.
+	b := mixed(part("Content-Type: text/plain", "before"), part("Content-Type: image/png; name=a.png", "x"), part("Content-Type: text/plain", "after"))
+	if !strings.Contains(b.Text, "before") || !strings.Contains(b.Text, "after") {
+		t.Errorf("text after the picture lost: %q", b.Text)
+	}
+	b = mixed(part("Content-Type: text/html", "<p>one</p>"), part("Content-Type: text/html", "<p>two</p>"))
+	if !strings.Contains(b.HTML, "two") || !strings.Contains(b.Text, "two") {
+		t.Errorf("second HTML part lost: %q", b.HTML)
+	}
+	// An unknown charset or encoding must not hide the parts after it.
+	b = mixed(part("Content-Type: text/plain; charset=x-nonsense", "hello"), part("Content-Type: application/pdf; name=a.pdf", "%PDF"))
+	if !strings.Contains(b.Text, "hello") || len(b.Attachments) != 1 {
+		t.Errorf("unknown charset: text %q, %d attachments", b.Text, len(b.Attachments))
+	}
+	// Attachments without a name, and a named text file next to the text.
+	b = mixed(part("Content-Type: text/plain", "x"), part("Content-Type: message/rfc822", "Subject: y\r\n\r\nz"), part("Content-Type: text/plain; name=notes.txt", "n"))
+	if len(b.Attachments) != 2 {
+		t.Errorf("attachments = %+v", b.Attachments)
+	}
+	if b.Text != "x" {
+		t.Errorf("text = %q", b.Text)
+	}
+	// An empty text version next to HTML.
+	b = Parse([]byte("Content-Type: multipart/alternative; boundary=XX\r\n\r\n"+part("Content-Type: text/plain", " ")+part("Content-Type: text/html", "<p>real</p>")+"--XX--\r\n"), "multipart/alternative")
+	if !strings.Contains(b.Text, "real") {
+		t.Errorf("empty text version used: %q", b.Text)
+	}
+}
+
+// </head> may be left out in HTML.
+func TestHTMLToTextUnclosedHead(t *testing.T) {
+	if s, _ := HTMLToText("<html><head><meta charset=utf-8><body><p>Hello</p></body></html>"); s != "Hello" {
+		t.Errorf("text = %q", s)
+	}
+}

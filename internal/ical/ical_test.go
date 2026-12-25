@@ -53,3 +53,15 @@ func TestAllDay(t *testing.T) {
 		t.Fatalf("%+v %v", ev, err)
 	}
 }
+
+func TestDuration(t *testing.T) {
+	for v, want := range map[string]time.Duration{"PT30M": 30 * time.Minute, "PT1H30M": 90 * time.Minute, "P1DT2H": 26 * time.Hour, "P1W": 7 * 24 * time.Hour} {
+		ev, err := Parse([]byte("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20260928T100000Z\r\nDURATION:" + v + "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := ev.End.Sub(ev.Start); got != want {
+			t.Errorf("%s: %v, want %v", v, got, want)
+		}
+	}
+}

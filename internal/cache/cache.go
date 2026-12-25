@@ -251,11 +251,13 @@ func (c *Cache) Stats() (messages, bodies int) {
 	return
 }
 
-// Clear deletes everything.
+// Clear deletes the stored mail. What exists nowhere else stays: messages
+// waiting in the Outbox and the times of snoozed and scheduled mail, which
+// would otherwise never return or be sent.
 func (c *Cache) Clear() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	_, err := c.db.Exec(`DELETE FROM messages; DELETE FROM kv;`)
+	_, err := c.db.Exec(`DELETE FROM messages; DELETE FROM kv WHERE key NOT IN ('outbox', 'imap-local', 'imap-delivered');`)
 	return err
 }
 

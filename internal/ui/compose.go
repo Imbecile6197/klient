@@ -473,6 +473,14 @@ func (a *App) composerFor(acc mailbox.Account, d *protonmail.Draft, orig *proton
 
 	// collect copies the form into d.
 	collect := func() error {
+		// The text first: it must be kept even when an address is wrong.
+		d.Subject = subject.Text()
+		spans := editor.Spans()
+		d.Body = richtext.Plain(spans)
+		d.HTML = ""
+		if richtext.Formatted(spans) {
+			d.HTML = richtext.HTML(spans)
+		}
 		t, err := parseAddrs(to.Text())
 		if err != nil {
 			return err
@@ -491,13 +499,6 @@ func (a *App) composerFor(acc mailbox.Account, d *protonmail.Draft, orig *proton
 		}
 		d.FromAddressID = addrs[sel].ID
 		d.To, d.CC, d.BCC = t, c, b
-		d.Subject = subject.Text()
-		spans := editor.Spans()
-		d.Body = richtext.Plain(spans)
-		d.HTML = ""
-		if richtext.Formatted(spans) {
-			d.HTML = richtext.HTML(spans)
-		}
 		d.SignExternal = sign.Active()
 		a.syncKeyAttachment(acc, d, attachKey.Active())
 		refreshAtts()
@@ -614,6 +615,21 @@ func (a *App) composerFor(acc mailbox.Account, d *protonmail.Draft, orig *proton
 		}()
 	})
 
+	// form is everything the user can change, to tell whether there is
+	// anything to save; savedForm is how it was last stored ("" never).
+	form := func() string {
+		parts := []string{fmt.Sprint(from.Selected()), to.Text(), cc.Text(), bcc.Text(), subject.Text(),
+			fmt.Sprint(sign.Active(), attachKey.Active()), richtext.HTML(editor.Spans())}
+		for _, att := range d.Attachments {
+			parts = append(parts, fmt.Sprintf("%p", att))
+		}
+		return strings.Join(parts, "\x00")
+	}
+	savedForm := ""
+	if d.ID != "" && !d.Unsaved {
+		savedForm = form()
+	}
+
 	sent := false
 	busy := false
 	saveDraft := func(done func(error)) {
@@ -622,10 +638,14 @@ func (a *App) composerFor(acc mailbox.Account, d *protonmail.Draft, orig *proton
 			return
 		}
 		busy = true
+		saving := form()
 		go func() {
 			err := acc.SaveDraft(a.ctx, d)
 			ui(func() {
 				busy = false
+				if err == nil {
+					savedForm = saving
+				}
 				done(err)
 			})
 		}()
@@ -650,6 +670,7 @@ func (a *App) composerFor(acc mailbox.Account, d *protonmail.Draft, orig *proton
 			err := acc.Send(ctx, d)
 			ui(func() {
 				busy = false
+				err := a.unlessDelivered(err)
 				if err != nil && !d.DeliveryTime.IsZero() {
 					// Scheduling failed: back to the window to choose again.
 					d.DeliveryTime = time.Time{}
@@ -856,10 +877,14 @@ func (a *App) composerFor(acc mailbox.Account, d *protonmail.Draft, orig *proton
 			getBody() == initialBody && len(d.Attachments) == 0 {
 			return false
 		}
+		// Only looked at, or saved already: writing a draft again would drop
+		// its formatting, which the editor does not read back.
+		if savedForm != "" && form() == savedForm {
+			return false
+		}
 		if err := collect(); err != nil {
 			// Invalid address: still keep the text, drop the recipient fields.
 			d.To, d.CC, d.BCC = nil, nil, nil
-			d.Subject, d.Body = subject.Text(), getBody()
 		}
 		go func() {
 			err := acc.SaveDraft(context.Background(), d)

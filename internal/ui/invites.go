@@ -233,7 +233,7 @@ func (a *App) answerInvite(msg *protonmail.Message, ev *ical.Event, me, stat str
 		err := acc.Send(ctx, d)
 		ui(func() {
 			buttons.SetSensitive(true)
-			if err != nil {
+			if err := a.unlessDelivered(err); err != nil {
 				status.SetText(i18n.T("The answer could not be sent: ") + err.Error())
 				if ce := certError(err); ce != nil {
 					if im, ok := acc.(*imapmail.Account); ok {

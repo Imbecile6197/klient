@@ -124,6 +124,7 @@ func (a *Account) Get(ctx context.Context, id string) (*protonmail.Message, erro
 		HTML:       body.HTML,
 		Links:      body.Links,
 		Encryption: encryption,
+		Unreadable: display == nil,
 		Signature:  sig,
 	}
 	if pgp.HasInlineEncrypted(msg.Text) {

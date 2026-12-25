@@ -130,6 +130,8 @@ type Message struct {
 	Links       []string
 	Attachments []Attachment
 	Encryption  string // human readable: how the message was protected
+	// Unreadable: the content could not be decrypted; Text only says why.
+	Unreadable  bool
 	Signature   pgp.SignatureStatus
 	SenderKeyFP string
 }

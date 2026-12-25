@@ -21,6 +21,7 @@ type planHooks struct {
 	mu       sync.Mutex
 	onChange func()      // the plan changed on this computer
 	runsDue  func() bool // whether this computer carries out the plan
+	pending  int         // onChange calls that have not finished
 }
 
 // Plan returns a copy of the plan.
@@ -34,7 +35,32 @@ func (a *Account) SetPlan(p Plan) error {
 	if a.cache == nil {
 		return nil
 	}
+	a.localMu.Lock()
+	defer a.localMu.Unlock()
 	return a.cache.Set("imap-local", localState{Snoozed: copyTimes(p.Snoozed), Scheduled: copyTimes(p.Scheduled)})
+}
+
+// ReplacePlan lets f decide on a new plan from the current one (false: keep
+// it) and reports whether it was replaced. While a change made here is still
+// being passed on, nothing is done: the shared plan does not know it yet
+// and would undo it.
+func (a *Account) ReplacePlan(f func(Plan) (Plan, bool)) bool {
+	if a.cache == nil {
+		return false
+	}
+	a.localMu.Lock()
+	defer a.localMu.Unlock()
+	a.hooks.mu.Lock()
+	pending := a.hooks.pending
+	a.hooks.mu.Unlock()
+	if pending > 0 {
+		return false
+	}
+	p, ok := f(a.Plan())
+	if !ok {
+		return false
+	}
+	return a.cache.Set("imap-local", localState{Snoozed: copyTimes(p.Snoozed), Scheduled: copyTimes(p.Scheduled)}) == nil
 }
 
 // OnPlanChange is called (in a goroutine) when the user or this computer
@@ -56,9 +82,19 @@ func (a *Account) RunsDue(f func() bool) {
 func (a *Account) planChanged() {
 	a.hooks.mu.Lock()
 	f := a.hooks.onChange
+	if f != nil {
+		a.hooks.pending++
+	}
 	a.hooks.mu.Unlock()
 	if f != nil {
-		go f()
+		go func() {
+			defer func() {
+				a.hooks.mu.Lock()
+				a.hooks.pending--
+				a.hooks.mu.Unlock()
+			}()
+			f()
+		}()
 	}
 }
 

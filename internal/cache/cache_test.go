@@ -68,3 +68,27 @@ func TestCache(t *testing.T) {
 	}
 	c2.Close()
 }
+
+// Clearing the cache must not lose what exists nowhere else.
+func TestClearKeepsPlanAndOutbox(t *testing.T) {
+	c, err := Open(filepath.Join(t.TempDir(), "c.db"), make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	for _, k := range []string{"outbox", "imap-local", "imap-roles"} {
+		if err := c.Set(k, "x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.Clear(); err != nil {
+		t.Fatal(err)
+	}
+	var v string
+	if !c.Get("outbox", &v) || !c.Get("imap-local", &v) {
+		t.Error("the Outbox or the plan was deleted")
+	}
+	if c.Get("imap-roles", &v) {
+		t.Error("the cache was not cleared")
+	}
+}

@@ -80,6 +80,11 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{app_id}.meta
 %{_metainfodir}/%{app_id}.metainfo.xml
 
 %changelog
+* Fri Dec 25 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.14-1
+- No repeated sending when only the copy in Sent could not be saved
+- Scheduled mail keeps formatting, Bcc and conversation; snoozed mail returns
+- Fixes in drafts, folders, message parts and invitations
+
 * Tue Dec 15 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.13-1
 - No wait after start on Google Workspace: mail size measured in steps
 - Opening another message stops waiting for the one left

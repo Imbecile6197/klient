@@ -91,7 +91,7 @@ func (a *Account) forSelf(d *protonmail.Draft, parent parentRef) ([]byte, error)
 	if own == nil {
 		return a.build(d, parent)
 	}
-	h, err := a.headers(d, parent)
+	h, err := a.ownHeaders(d, parent)
 	if err != nil {
 		return nil, err
 	}
@@ -131,8 +131,15 @@ func (a *Account) prepare(ctx context.Context, d *protonmail.Draft, parent paren
 	own := a.ownKey()
 	out := &outgoing{}
 	recipients, _ := crypto.NewKeyRing(nil)
+	done := map[string]bool{}
+	for _, addr := range d.Delivered {
+		done[strings.ToLower(addr)] = true
+	}
 	for _, l := range [][]*mail.Address{d.To, d.CC, d.BCC} {
 		for _, r := range l {
+			if done[strings.ToLower(r.Address)] {
+				continue // has the message from an earlier attempt
+			}
 			if kr := a.keyFor(ctx, r.Address); kr != nil {
 				for _, k := range kr.GetKeys() {
 					_ = recipients.AddKey(k)

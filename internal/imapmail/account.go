@@ -77,6 +77,7 @@ type Account struct {
 	deauth  func()
 	lim     limits
 	hooks   planHooks
+	localMu sync.Mutex // guards changes of the plan (localState)
 }
 
 var wordDecoder = &mime.WordDecoder{CharsetReader: charset.Reader}
@@ -392,9 +393,10 @@ var roleNames = map[string]string{
 	"archive": protonmail.ArchiveID, "archiv": protonmail.ArchiveID,
 	"all mail": protonmail.AllMailID, "všechny zprávy": protonmail.AllMailID,
 	"starred": protonmail.StarredID, "s hvězdičkou": protonmail.StarredID,
-	// Folders Klient creates for local snooze and scheduled sending.
-	"odložené": protonmail.SnoozedID, "snoozed": protonmail.SnoozedID,
-	"naplánované": protonmail.ScheduledID, "scheduled": protonmail.ScheduledID,
+	// Folders Klient creates for local snooze and scheduled sending, in every
+	// language of the interface.
+	"odložené": protonmail.SnoozedID, "snoozed": protonmail.SnoozedID, "zurückgestellt": protonmail.SnoozedID,
+	"naplánované": protonmail.ScheduledID, "scheduled": protonmail.ScheduledID, "geplant": protonmail.ScheduledID,
 }
 
 // loadFolders maps mailboxes to Klient's system folders. Callers hold a.mu
@@ -406,6 +408,23 @@ func (a *Account) loadFolders() error {
 	}
 	roles := map[string]string{protonmail.InboxID: "INBOX"}
 	byName := map[string]string{}
+	holdsMail := map[string]bool{} // mailboxes that can be opened
+	for _, l := range list {
+		holdsMail[l.Mailbox] = true
+		for _, attr := range l.Attrs {
+			if attr == imap.MailboxAttrNoSelect || attr == imap.MailboxAttrNonExistent {
+				holdsMail[l.Mailbox] = false
+			}
+		}
+	}
+	display := func(l *imap.ListData) string {
+		name := l.Mailbox
+		if l.Delim != 0 {
+			name = strings.ReplaceAll(name, string(l.Delim), "/")
+		}
+		return strings.TrimPrefix(name, "INBOX/")
+	}
+	delims := map[string]*imap.ListData{}
 	var users []protonmail.UserLabel
 	for _, l := range list {
 		if l.Delim != 0 {
@@ -438,28 +457,33 @@ func (a *Account) loadFolders() error {
 				continue
 			}
 		}
-		last := l.Mailbox
+		// A folder inside one of the user's own folders ("Clients/Archive")
+		// is the user's too, whatever its name. Inside INBOX or a mere
+		// prefix that holds no mail it can be a system folder.
+		last, own := l.Mailbox, false
 		if l.Delim != 0 {
-			if i := strings.LastIndexByte(last, byte(l.Delim)); i >= 0 {
-				last = last[i+1:]
+			if i := strings.LastIndex(last, string(l.Delim)); i >= 0 {
+				parent := last[:i]
+				own = holdsMail[parent] && !strings.EqualFold(parent, "INBOX")
+				last = last[i+len(string(l.Delim)):]
 			}
 		}
-		if r, ok := roleNames[strings.ToLower(last)]; ok {
-			byName[r] = l.Mailbox
-			continue
+		if r, ok := roleNames[strings.ToLower(last)]; ok && !own {
+			// A second folder for the same purpose stays visible as the
+			// user's own: it may hold mail.
+			if _, taken := byName[r]; !taken {
+				byName[r] = l.Mailbox
+				delims[l.Mailbox] = l
+				continue
+			}
 		}
-		name := l.Mailbox
-		if l.Delim != 0 {
-			name = strings.ReplaceAll(name, string(l.Delim), "/")
-		}
-		name = strings.TrimPrefix(name, "INBOX/")
-		users = append(users, a.userBox(l.Mailbox, name))
+		users = append(users, a.userBox(l.Mailbox, display(l)))
 	}
 	for r, name := range byName {
 		if _, ok := roles[r]; !ok {
 			roles[r] = name
 		} else {
-			users = append(users, a.userBox(name, name))
+			users = append(users, a.userBox(name, display(delims[name])))
 		}
 	}
 	sort.Slice(users, func(i, j int) bool { return strings.ToLower(users[i].Name) < strings.ToLower(users[j].Name) })
@@ -587,15 +611,35 @@ func parseID(id string) (msgRef, error) {
 	return msgRef{string(mb), uint32(v), imap.UID(u)}, nil
 }
 
+// boxRef is a mailbox as it was when the message IDs were made.
+type boxRef struct {
+	mailbox     string
+	uidValidity uint32
+}
+
+// selectBox opens a mailbox to change messages in it. When the mailbox was
+// made anew meanwhile, its UIDs belong to other messages: that is an error.
+func selectBox(c *imapclient.Client, box boxRef) error {
+	sel, err := c.Select(box.mailbox, nil).Wait()
+	if err != nil {
+		return err
+	}
+	if sel.UIDValidity != box.uidValidity {
+		return errors.New(i18n.T("the message is no longer on the server (the folder has changed); refresh the list"))
+	}
+	return nil
+}
+
 // groupIDs sorts message IDs by mailbox.
-func groupIDs(ids []string) (map[string][]imap.UID, error) {
-	out := map[string][]imap.UID{}
+func groupIDs(ids []string) (map[boxRef][]imap.UID, error) {
+	out := map[boxRef][]imap.UID{}
 	for _, id := range ids {
 		r, err := parseID(id)
 		if err != nil {
 			return nil, err
 		}
-		out[r.mailbox] = append(out[r.mailbox], r.uid)
+		box := boxRef{r.mailbox, r.uidValidity}
+		out[box] = append(out[box], r.uid)
 	}
 	return out, nil
 }
@@ -886,6 +930,7 @@ func (a *Account) Search(ctx context.Context, folderID, query string, maxMessage
 	}
 	var out []protonmail.Summary
 	err := a.with(func(c *imapclient.Client) error {
+		out = nil // a second try after a dropped connection starts anew
 		for _, f := range folders {
 			mb, err := a.mailboxOf(f)
 			if err != nil {
@@ -930,7 +975,7 @@ func (a *Account) store(ids []string, op imap.StoreFlagsOp, flag imap.Flag) erro
 	}
 	return a.with(func(c *imapclient.Client) error {
 		for mb, uids := range groups {
-			if _, err := c.Select(mb, nil).Wait(); err != nil {
+			if err := selectBox(c, mb); err != nil {
 				return err
 			}
 			if err := c.Store(imap.UIDSetNum(uids...), &imap.StoreFlags{Op: op, Silent: true, Flags: []imap.Flag{flag}}, nil).Close(); err != nil {
@@ -982,10 +1027,10 @@ func (a *Account) Move(ctx context.Context, folderID string, ids ...string) erro
 			return err
 		}
 		for mb, uids := range groups {
-			if mb == dest {
+			if mb.mailbox == dest {
 				continue
 			}
-			if _, err := c.Select(mb, nil).Wait(); err != nil {
+			if err := selectBox(c, mb); err != nil {
 				return err
 			}
 			set := imap.UIDSetNum(uids...)
@@ -1029,7 +1074,7 @@ func (a *Account) deleteIDs(ids ...string) error {
 	}
 	return a.with(func(c *imapclient.Client) error {
 		for mb, uids := range groups {
-			if _, err := c.Select(mb, nil).Wait(); err != nil {
+			if err := selectBox(c, mb); err != nil {
 				return err
 			}
 			if err := a.expungeUIDs(c, imap.UIDSetNum(uids...)); err != nil {
@@ -1133,6 +1178,7 @@ func (a *Account) countUnread() (map[string]int, error) {
 			delete(boxes, protonmail.AllMailID)
 		}
 		// All questions at once instead of one round trip per folder.
+		var failed error
 		cmds := map[string]*imapclient.StatusCommand{}
 		for id, mb := range boxes {
 			cmds[id] = c.Status(mb, &imap.StatusOptions{NumUnseen: true})
@@ -1140,11 +1186,21 @@ func (a *Account) countUnread() (map[string]int, error) {
 		for id, cmd := range cmds {
 			st, err := cmd.Wait()
 			if err != nil {
+				failed = err
 				continue
 			}
 			if st.NumUnseen != nil {
 				out[id] = int(*st.NumUnseen)
 			}
+		}
+		// One folder may refuse; a dropped connection is no answer at all
+		// and must not be taken for "nothing unread".
+		select {
+		case <-c.Closed():
+			if failed != nil {
+				return failed
+			}
+		default:
 		}
 		return nil
 	})

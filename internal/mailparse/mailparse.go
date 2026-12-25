@@ -73,22 +73,52 @@ func parseMIME(raw []byte) Body {
 			out.Attachments = append(out.Attachments, Part{Filename: orName(name, "pozvanka.ics"), MIMEType: mt, Data: data})
 		case disp == "attachment" || (name != "" && !strings.HasPrefix(mt, "text/")):
 			out.Attachments = append(out.Attachments, Part{Filename: name, MIMEType: mt, Data: data})
-		case mt == "text/plain" && plain == "":
-			plain = string(data)
-		case mt == "text/html" && htmlText == "":
-			var links []string
-			out.HTML = string(data)
-			htmlText, links = HTMLToText(string(data))
+		case strings.HasPrefix(mt, "text/") && name != "" && (plain != "" || htmlText != "" || (mt != "text/plain" && mt != "text/html")):
+			// A named text file next to the message's own text.
+			out.Attachments = append(out.Attachments, Part{Filename: name, MIMEType: mt, Data: data})
+		case mt == "text/plain":
+			// Some clients (Apple Mail) split the text around pictures.
+			plain = joinText(plain, string(data))
+		case mt == "text/html":
+			text, links := HTMLToText(string(data))
+			out.HTML += string(data)
+			htmlText = joinText(htmlText, text)
 			out.Links = append(out.Links, links...)
+		case mt == "message/rfc822":
+			out.Attachments = append(out.Attachments, Part{Filename: "message.eml", MIMEType: mt, Data: data})
+		case strings.HasPrefix(mt, "image/"), strings.HasPrefix(mt, "audio/"), strings.HasPrefix(mt, "video/"),
+			mt == "application/pdf", mt == "application/octet-stream":
+			out.Attachments = append(out.Attachments, Part{Filename: "attachment" + extension(mt), MIMEType: mt, Data: data})
 		}
 	})
-	if plain != "" {
+	if strings.TrimSpace(plain) != "" {
 		out.Text = plain
 	} else {
 		out.Text = htmlText
 	}
 	out.Links = dedup(append(out.Links, FindLinks(out.Text)...))
 	return out
+}
+
+func joinText(a, b string) string {
+	if strings.TrimSpace(a) == "" {
+		return b
+	}
+	if strings.TrimSpace(b) == "" {
+		return a
+	}
+	return strings.TrimRight(a, "\r\n") + "\n\n" + b
+}
+
+// extension is a file name ending for an attachment without a name.
+func extension(mt string) string {
+	switch mt {
+	case "image/jpeg":
+		return ".jpg"
+	case "image/png", "image/gif", "image/webp", "application/pdf":
+		return "." + mt[strings.IndexByte(mt, '/')+1:]
+	}
+	return ""
 }
 
 func orName(s, def string) string {
@@ -102,7 +132,9 @@ func walk(e *message.Entity, fn func(*message.Entity)) {
 	if mr := e.MultipartReader(); mr != nil {
 		for {
 			p, err := mr.NextPart()
-			if err != nil {
+			// An unknown charset or encoding still gives a readable part;
+			// stopping there would hide everything after it.
+			if p == nil || (err != nil && !message.IsUnknownCharset(err) && !message.IsUnknownEncoding(err)) {
 				return
 			}
 			walk(p, fn)
@@ -137,6 +169,8 @@ func HTMLToText(src string) (string, []string) {
 				if tt == html.StartTagToken {
 					skip++
 				}
+			case "body":
+				skip = 0 // </head> may be left out
 			case "br":
 				sb.WriteString("\n")
 			case "p", "div", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "table", "blockquote":

@@ -95,6 +95,13 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.12.14" date="2026-12-25">
+      <description>
+        <p>Safer sending: a message is no longer sent again when only its copy in Sent could not be saved, scheduled mail keeps its formatting, Bcc recipients and conversation, and snoozed mail comes back reliably. Many smaller fixes in drafts, folders and displayed messages.</p>
+        <p xml:lang="cs">Spolehlivější odesílání: zpráva už se neodešle znovu, když se jen nepodaří uložit její kopii do Odeslaných, naplánované zprávy si nechají formátování, skryté příjemce i konverzaci a odložené zprávy se spolehlivě vrátí. Řada menších oprav v konceptech, složkách a zobrazení zpráv.</p>
+        <p xml:lang="de">Zuverlässigeres Senden: Eine Nachricht wird nicht mehr erneut gesendet, wenn nur ihre Kopie in „Gesendet“ nicht gespeichert werden konnte, geplante Mails behalten Formatierung, Bcc-Empfänger und Konversation, und zurückgestellte Mails kommen zuverlässig zurück. Viele kleinere Korrekturen bei Entwürfen, Ordnern und der Anzeige.</p>
+      </description>
+    </release>
     <release version="0.12.13" date="2026-12-15">
       <description>
         <p>No wait after starting with Google Workspace: the size of the mail is added up in small steps. Opening another message stops waiting for the one you left.</p>

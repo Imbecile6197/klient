@@ -98,10 +98,33 @@ func assemble(h gomail.Header, contentType string, body []byte) ([]byte, error) 
 	return buf.Bytes(), nil
 }
 
-// build creates the RFC 822 message of a draft, signed if asked and a key
-// is set up (used for drafts and plain sending).
-func (a *Account) build(d *protonmail.Draft, parent parentRef) ([]byte, error) {
+// signHeader marks in a stored draft that it is to be signed.
+const signHeader = "X-Klient-Sign"
+
+// ownHeaders are the headers of a copy only the user sees (a draft, a
+// scheduled message): with the hidden recipients and what Klient needs to
+// send it later. They never go into a message that is sent.
+func (a *Account) ownHeaders(d *protonmail.Draft, parent parentRef) (gomail.Header, error) {
 	h, err := a.headers(d, parent)
+	if err != nil {
+		return h, err
+	}
+	if len(d.BCC) > 0 {
+		l := make([]*gomail.Address, 0, len(d.BCC))
+		for _, ad := range d.BCC {
+			l = append(l, &gomail.Address{Name: ad.Name, Address: ad.Address})
+		}
+		h.SetAddressList("Bcc", l)
+	}
+	if d.SignExternal {
+		h.Set(signHeader, "yes")
+	}
+	return h, nil
+}
+
+// build creates the RFC 822 message of a draft (stored without encryption).
+func (a *Account) build(d *protonmail.Draft, parent parentRef) ([]byte, error) {
+	h, err := a.ownHeaders(d, parent)
 	if err != nil {
 		return nil, err
 	}
@@ -120,12 +143,14 @@ type parentRef struct {
 }
 
 func (a *Account) parentMessageID(ctx context.Context, d *protonmail.Draft) parentRef {
+	// What a stored draft says about its thread.
+	stored := parentRef{id: d.InReplyTo, refs: d.References}
 	if d.ParentID == "" || d.Action == protonmail.ActionForward {
-		return parentRef{}
+		return stored
 	}
 	raw, meta, err := a.raw(ctx, d.ParentID)
 	if err != nil || meta.ExternalID == "" {
-		return parentRef{}
+		return stored
 	}
 	var refs []string
 	for _, r := range msgIDRe.FindAllString(headerValue(headerBlock(raw), "References"), -1) {
@@ -211,6 +236,7 @@ func (a *Account) Send(ctx context.Context, d *protonmail.Draft) error {
 	if len(out.clear) > 0 {
 		if err := a.smtpSend(out.clear, out.plain); err != nil {
 			if len(out.keyed) > 0 {
+				d.Delivered = append(d.Delivered, out.keyed...) // not again
 				return fmt.Errorf(i18n.T("the encrypted copy was sent, but the other recipients' copy was not: %w"), err)
 			}
 			return err
@@ -218,9 +244,10 @@ func (a *Account) Send(ctx context.Context, d *protonmail.Draft) error {
 	}
 	// Gmail files sent mail by itself (only the plain copy would be kept
 	// there; that is what its servers received).
+	var after error // the message has left: whatever fails now, it is sent
 	if a.set.Kind != "gmail" && a.HasFolder(protonmail.SentID) {
 		if _, err := a.appendTo(protonmail.SentID, out.sentCopy, []imap.Flag{imap.FlagSeen}); err != nil {
-			return fmt.Errorf(i18n.T("the message was sent, but saving a copy to Sent failed: %w"), err)
+			after = &protonmail.DeliveredError{Err: fmt.Errorf(i18n.T("the message was sent, but saving a copy to Sent failed: %w"), err)}
 		}
 	}
 	if d.ID != "" {
@@ -230,7 +257,7 @@ func (a *Account) Send(ctx context.Context, d *protonmail.Draft) error {
 	if d.ParentID != "" && d.Action != protonmail.ActionForward {
 		_ = a.store([]string{d.ParentID}, imap.StoreFlagsAdd, imap.FlagAnswered)
 	}
-	return nil
+	return after
 }
 
 func (a *Account) smtpClient() (*smtp.Client, error) {
@@ -262,7 +289,8 @@ func (a *Account) smtpSend(rcpts []string, data []byte) error {
 	if err := c.SendMail(a.set.Email, rcpts, bytes.NewReader(data)); err != nil {
 		return fmt.Errorf(i18n.T("sending failed: %w"), err)
 	}
-	return c.Quit()
+	_ = c.Quit() // the server has taken the message over: a lost goodbye is no failure
+	return nil
 }
 
 // TestSMTP checks the SMTP login (for the account wizard).
@@ -282,10 +310,32 @@ func (a *Account) OpenDraft(ctx context.Context, id string) (*protonmail.Draft, 
 	if err != nil {
 		return nil, nil, err
 	}
+	if msg.Unreadable {
+		// Its text now only says why it cannot be read; that must be
+		// neither sent nor saved over the draft.
+		return nil, nil, errors.New(msg.Encryption)
+	}
 	d := &protonmail.Draft{
 		ID: id, FromAddressID: "0",
 		To: msg.Meta.ToList, CC: msg.Meta.CCList, BCC: msg.Meta.BCCList,
-		Subject: msg.Meta.Subject, Body: msg.Text,
+		Subject: msg.Meta.Subject, Body: msg.Text, HTML: msg.HTML,
+		SignExternal: len(msg.Headers[signHeader]) > 0,
+	}
+	ids := func(name string) (out []string) {
+		for _, v := range msg.Headers[name] {
+			for _, m := range msgIDRe.FindAllString(v, -1) {
+				out = append(out, strings.Trim(m, "<>"))
+			}
+		}
+		return out
+	}
+	if re := ids("In-Reply-To"); len(re) > 0 {
+		d.InReplyTo = re[0]
+		for _, r := range ids("References") {
+			if r != d.InReplyTo { // added again when the draft is written
+				d.References = append(d.References, r)
+			}
+		}
 	}
 	for _, att := range msg.Attachments {
 		if att.ContentID != "" {

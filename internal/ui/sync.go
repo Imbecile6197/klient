@@ -491,12 +491,12 @@ func (a *App) applyPlans(h *shared.Hub) {
 		if !ok {
 			continue
 		}
-		sp := h.SharedPlan(s.acc.Username())
-		local := im.Plan()
-		if sameTimes(sp.Snoozed, local.Snoozed) && sameTimes(sp.Scheduled, local.Scheduled) {
-			continue
-		}
-		if err := im.SetPlan(imapmail.Plan{Snoozed: sp.Snoozed, Scheduled: sp.Scheduled}); err == nil && a.mv != nil && a.showing(s.acc) {
+		replaced := im.ReplacePlan(func(local imapmail.Plan) (imapmail.Plan, bool) {
+			sp := h.SharedPlan(s.acc.Username())
+			same := sameTimes(sp.Snoozed, local.Snoozed) && sameTimes(sp.Scheduled, local.Scheduled)
+			return imapmail.Plan{Snoozed: sp.Snoozed, Scheduled: sp.Scheduled}, !same
+		})
+		if replaced && a.mv != nil && a.showing(s.acc) {
 			a.mv.scheduleRefresh()
 		}
 	}

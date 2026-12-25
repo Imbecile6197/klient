@@ -6,6 +6,8 @@ package ical
 import (
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -166,6 +168,7 @@ func attendee(p prop) Attendee {
 func Parse(data []byte) (*Event, error) {
 	ev := &Event{}
 	inEvent, seen := false, false
+	duration := ""
 	depth := 0 // nested components inside VEVENT (VALARM)
 	for _, l := range unfold(string(data)) {
 		p, ok := parseLine(l)
@@ -213,6 +216,8 @@ func Parse(data []byte) (*Event, error) {
 			if t, _, err := parseTime(p); err == nil {
 				ev.End, ev.rawEnd = t, p.raw
 			}
+		case "DURATION":
+			duration = strings.TrimSpace(p.value)
 		case "ORGANIZER":
 			ev.Organizer = attendee(p)
 		case "ATTENDEE":
@@ -222,6 +227,9 @@ func Parse(data []byte) (*Event, error) {
 	if !seen {
 		return nil, errors.New(i18n.T("the invitation contains no event"))
 	}
+	if ev.End.IsZero() && duration != "" {
+		ev.End = addDuration(ev.Start, duration)
+	}
 	if ev.End.IsZero() {
 		if ev.AllDay {
 			ev.End = ev.Start.AddDate(0, 0, 1)
@@ -230,6 +238,18 @@ func Parse(data []byte) (*Event, error) {
 		}
 	}
 	return ev, nil
+}
+
+var durationRe = regexp.MustCompile(`^\+?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$`)
+
+// addDuration adds an RFC 5545 duration ("PT1H30M"); zero if it is invalid.
+func addDuration(t time.Time, d string) time.Time {
+	m := durationRe.FindStringSubmatch(strings.ToUpper(d))
+	if m == nil {
+		return time.Time{}
+	}
+	n := func(i int) int { v, _ := strconv.Atoi(m[i]); return v }
+	return t.AddDate(0, 0, 7*n(1)+n(2)).Add(time.Duration(n(3))*time.Hour + time.Duration(n(4))*time.Minute + time.Duration(n(5))*time.Second)
 }
 
 // Attendee returns the attendee with the given address.

@@ -427,6 +427,10 @@ func (f *Filter) ProcessNew(ctx context.Context, acc Mailbox, meta protonmail.Su
 		return d, false, nil
 	}
 	if err := acc.Move(ctx, protonmail.SpamID, meta.ID); err != nil {
+		// Still in the inbox: with a verdict that stands, the message would
+		// count as done and stay there. Try again after RetryAfter.
+		d.Retry = true
+		f.store(d)
 		return d, false, err
 	}
 	return d, true, nil

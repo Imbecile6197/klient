@@ -56,6 +56,18 @@ func networkError(err error) bool {
 	return errors.As(err, &ne)
 }
 
+// unlessDelivered is err, except when the message was sent and only
+// something after that failed: that is told to the user, and nil returned,
+// as the message must not be sent again.
+func (a *App) unlessDelivered(err error) error {
+	var de *protonmail.DeliveredError
+	if errors.As(err, &de) {
+		a.toast(de.Error())
+		return nil
+	}
+	return err
+}
+
 func newOutboxID() string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
@@ -155,6 +167,7 @@ func (a *App) sendFromOutbox(it *outboxItem, manual bool) {
 		err := it.acc.Send(ctx, &d)
 		ui(func() {
 			it.sending = false
+			err := a.unlessDelivered(err)
 			if err == nil {
 				a.removeFromOutbox(it)
 				a.toast(fmt.Sprintf(i18n.T("Sent from the Outbox: %s"), orDefault(d.Subject, i18n.T("(no subject)"))))
@@ -164,6 +177,7 @@ func (a *App) sendFromOutbox(it *outboxItem, manual bool) {
 				return
 			}
 			it.Draft.ID = d.ID // the draft may have been saved on the server meanwhile
+			it.Draft.Delivered = d.Delivered
 			it.Error = err.Error()
 			it.Waiting = networkError(err)
 			a.saveOutbox(it.acc)
@@ -274,6 +288,8 @@ func (a *App) showOutbox() {
 				a.removeFromOutbox(it)
 				d.Close()
 				dr := it.Draft
+				dr.Unsaved = true
+				dr.Delivered = nil // the edited message goes to everyone shown
 				a.composerFor(it.acc, &dr, nil, protonmail.ActionNew)
 			})
 			del := gtk.NewButtonFromIconName("user-trash-symbolic")

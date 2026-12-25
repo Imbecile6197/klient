@@ -69,6 +69,28 @@ func rootOf(conversationID string) (string, bool) {
 // ThreadMessages finds all messages of a conversation in the usual folders
 // (and Trash/Spam when includeHidden), oldest first.
 func (a *Account) ThreadMessages(ctx context.Context, conversationID string, includeHidden bool) ([]protonmail.Summary, error) {
+	folders := []string{protonmail.InboxID, protonmail.SentID, protonmail.ArchiveID, protonmail.SnoozedID}
+	if a.gmail() {
+		// Gmail's archive is All Mail, which also holds the sent mail:
+		// searching Sent as well only costs time. Inbox and snoozed copies
+		// come first, so that those are the ones shown.
+		folders = []string{protonmail.InboxID, protonmail.SnoozedID, protonmail.AllMailID}
+	}
+	if includeHidden {
+		folders = append(folders, protonmail.TrashID, protonmail.SpamID)
+	}
+	out, err := a.searchThread(ctx, conversationID, folders, false)
+	if err != nil && IsOffline(err) && a.cache != nil {
+		cached, cerr := a.cache.Conversation(conversationID)
+		return uniqueMessages(cached), cerr
+	}
+	return out, err
+}
+
+// searchThread asks the server for a conversation's messages in folders,
+// oldest first. strict: a folder that cannot be opened is an error instead
+// of being left out.
+func (a *Account) searchThread(ctx context.Context, conversationID string, folders []string, strict bool) ([]protonmail.Summary, error) {
 	var criteria *imap.SearchCriteria
 	if thrid, ok := gmailThreadOf(conversationID); ok {
 		criteria = &imap.SearchCriteria{GmailThreadID: thrid}
@@ -83,22 +105,14 @@ func (a *Account) ThreadMessages(ctx context.Context, conversationID string, inc
 	} else {
 		return nil, nil
 	}
-	folders := []string{protonmail.InboxID, protonmail.SentID, protonmail.ArchiveID, protonmail.SnoozedID}
-	if a.gmail() {
-		// Gmail's archive is All Mail, which also holds the sent mail:
-		// searching Sent as well only costs time. Inbox and snoozed copies
-		// come first, so that those are the ones shown.
-		folders = []string{protonmail.InboxID, protonmail.SnoozedID, protonmail.AllMailID}
-	}
-	if includeHidden {
-		folders = append(folders, protonmail.TrashID, protonmail.SpamID)
-	}
 	var out []protonmail.Summary
 	// One message can sit in several of these folders: Gmail keeps every
 	// message also in All Mail (its archive), mail to yourself is in Inbox
 	// and Sent. Show each once, the copy from the first folder.
-	seen := map[string]bool{}
+	var seen map[string]bool
 	err := a.withCtx(ctx, func(c *imapclient.Client) error {
+		// A second try after a dropped connection starts anew.
+		out, seen = nil, map[string]bool{}
 		for _, f := range folders {
 			mb, err := a.mailboxOf(f)
 			if err != nil {
@@ -111,6 +125,9 @@ func (a *Account) ThreadMessages(ctx context.Context, conversationID string, inc
 			sel, err := selCmd.Wait()
 			res, serr := searchCmd.Wait()
 			if err != nil {
+				if strict {
+					return err
+				}
 				continue // the search ran in the previous folder: ignore it
 			}
 			if serr != nil {
@@ -135,10 +152,6 @@ func (a *Account) ThreadMessages(ctx context.Context, conversationID string, inc
 		}
 		return nil
 	})
-	if err != nil && IsOffline(err) && a.cache != nil {
-		cached, cerr := a.cache.Conversation(conversationID)
-		return uniqueMessages(cached), cerr
-	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Time < out[j].Time })
 	return out, err
 }
@@ -232,18 +245,29 @@ func (a *Account) saveLocal(st localState) error {
 	return nil
 }
 
-// inFolder returns the IDs of a conversation's messages in one folder.
-func (a *Account) inFolder(ctx context.Context, conversationID, folderID string) []string {
-	msgs, _ := a.ThreadMessages(ctx, conversationID, false)
+// updateLocal changes the plan. Reading, changing and writing happen under
+// one lock: a plan read before a slow server answer would otherwise be
+// written over what was planned meanwhile.
+func (a *Account) updateLocal(f func(st *localState)) error {
+	a.localMu.Lock()
+	defer a.localMu.Unlock()
+	st := a.loadLocal()
+	f(&st)
+	return a.saveLocal(st)
+}
+
+// inFolder returns the IDs of a conversation's messages in one folder, as
+// the server has them now (never from the offline cache).
+func (a *Account) inFolder(ctx context.Context, conversationID, folderID string) ([]string, error) {
+	msgs, err := a.searchThread(ctx, conversationID, []string{folderID}, true)
+	if err != nil {
+		return nil, err
+	}
 	var ids []string
 	for _, m := range msgs {
-		for _, l := range m.LabelIDs {
-			if l == folderID {
-				ids = append(ids, m.ID)
-			}
-		}
+		ids = append(ids, m.ID)
 	}
-	return ids
+	return ids, nil
 }
 
 // Snooze moves conversations from the inbox to i18n.T("Snoozed"); Klient moves
@@ -252,36 +276,51 @@ func (a *Account) Snooze(ctx context.Context, conversationIDs []string, t time.T
 	if _, err := a.ensureFolder(protonmail.SnoozedID); err != nil {
 		return err
 	}
-	st := a.loadLocal()
 	for _, conv := range conversationIDs {
-		ids := a.inFolder(ctx, conv, protonmail.InboxID)
+		ids, err := a.inFolder(ctx, conv, protonmail.InboxID)
+		if err != nil {
+			return err
+		}
 		if len(ids) == 0 {
 			continue
 		}
-		if err := a.Move(ctx, protonmail.SnoozedID, ids...); err != nil {
+		// The time first: a message moved away without it would not return.
+		if err := a.updateLocal(func(st *localState) { st.Snoozed[conv] = t.Unix() }); err != nil {
 			return err
 		}
-		st.Snoozed[conv] = t.Unix()
+		if err := a.Move(ctx, protonmail.SnoozedID, ids...); err != nil {
+			// Some may have been moved before the error: the time stays
+			// then, and returning them does no harm.
+			if left, lerr := a.inFolder(ctx, conv, protonmail.SnoozedID); lerr == nil && len(left) == 0 {
+				_ = a.updateLocal(func(st *localState) { delete(st.Snoozed, conv) })
+			}
+			return err
+		}
 	}
-	return a.saveLocal(st)
+	return nil
 }
 
 // Unsnooze returns conversations to the inbox as unread.
 func (a *Account) Unsnooze(ctx context.Context, conversationIDs []string) error {
-	st := a.loadLocal()
 	for _, conv := range conversationIDs {
-		if ids := a.inFolder(ctx, conv, protonmail.SnoozedID); len(ids) > 0 {
+		ids, err := a.inFolder(ctx, conv, protonmail.SnoozedID)
+		if err != nil {
+			return err // still planned: tried again later
+		}
+		if len(ids) > 0 {
 			if err := a.Move(ctx, protonmail.InboxID, ids...); err != nil {
 				return err
 			}
 			// Moved messages get new IDs; mark the newest inbox copies unread.
-			if back := a.inFolder(ctx, conv, protonmail.InboxID); len(back) > 0 {
+			if back, _ := a.inFolder(ctx, conv, protonmail.InboxID); len(back) > 0 {
 				_ = a.MarkUnread(ctx, back...)
 			}
 		}
-		delete(st.Snoozed, conv)
+		if err := a.updateLocal(func(st *localState) { delete(st.Snoozed, conv) }); err != nil {
+			return err
+		}
 	}
-	return a.saveLocal(st)
+	return nil
 }
 
 func (a *Account) SnoozedUntil(conversationID string) time.Time {
@@ -307,9 +346,7 @@ func (a *Account) schedule(ctx context.Context, d *protonmail.Draft) error {
 	if id == "" {
 		return errors.New(i18n.T("the server did not return the ID of the saved message (no UIDPLUS support), so it cannot be scheduled"))
 	}
-	st := a.loadLocal()
-	st.Scheduled[id] = d.DeliveryTime.Unix()
-	if err := a.saveLocal(st); err != nil {
+	if err := a.updateLocal(func(st *localState) { st.Scheduled[id] = d.DeliveryTime.Unix() }); err != nil {
 		_ = a.deleteIDs(id)
 		return err
 	}
@@ -322,9 +359,7 @@ func (a *Account) schedule(ctx context.Context, d *protonmail.Draft) error {
 
 // CancelScheduled moves a scheduled message back to Drafts.
 func (a *Account) CancelScheduled(ctx context.Context, id string) error {
-	st := a.loadLocal()
-	delete(st.Scheduled, id)
-	if err := a.saveLocal(st); err != nil {
+	if err := a.updateLocal(func(st *localState) { delete(st.Scheduled, id) }); err != nil {
 		return err
 	}
 	if !a.HasFolder(protonmail.DraftsID) {
@@ -378,29 +413,65 @@ func (a *Account) runDue(ctx context.Context, onChange func()) {
 			continue // retried on the next tick
 		}
 		if !there {
-			st = a.loadLocal()
-			delete(st.Scheduled, id)
-			_ = a.saveLocal(st)
+			_ = a.updateLocal(func(st *localState) { delete(st.Scheduled, id) })
+			a.setDelivered(id, nil)
 			changed = true
 			continue
 		}
 		d, _, err := a.OpenDraft(ctx, id)
 		if err == nil {
 			d.ID = id // Send deletes it from i18n.T("Scheduled") afterwards
+			d.Delivered = a.delivered()[id]
+			before := len(d.Delivered)
 			err = a.Send(ctx, d)
+			var de *protonmail.DeliveredError
+			if errors.As(err, &de) {
+				// Everyone has it: trying again would send it twice.
+				log.Printf("IMAP %s: after sending a scheduled message: %v", a.set.Email, err)
+				err = nil
+			}
+			if err != nil && len(d.Delivered) > before {
+				a.setDelivered(id, d.Delivered)
+			}
 		}
 		if err != nil {
 			log.Printf("IMAP %s: sending a scheduled message failed: %v", a.set.Email, err)
 			continue // retried on the next tick
 		}
-		st = a.loadLocal()
-		delete(st.Scheduled, id)
-		_ = a.saveLocal(st)
+		_ = a.updateLocal(func(st *localState) { delete(st.Scheduled, id) })
+		a.setDelivered(id, nil)
 		changed = true
 	}
 	if changed && onChange != nil {
 		onChange()
 	}
+}
+
+// deliveredKey keeps, for scheduled messages that reached only some of the
+// recipients, who has them already.
+const deliveredKey = "imap-delivered"
+
+func (a *Account) delivered() map[string][]string {
+	m := map[string][]string{}
+	if a.cache != nil {
+		a.cache.Get(deliveredKey, &m)
+	}
+	return m
+}
+
+func (a *Account) setDelivered(id string, addrs []string) {
+	if a.cache == nil {
+		return
+	}
+	m := a.delivered()
+	if _, known := m[id]; !known && len(addrs) == 0 {
+		return
+	}
+	delete(m, id)
+	if len(addrs) > 0 {
+		m[id] = addrs
+	}
+	_ = a.cache.Set(deliveredKey, m)
 }
 
 // ---- Gmail labels -------------------------------------------------------------------
@@ -430,10 +501,10 @@ func (a *Account) gmailLabel(ctx context.Context, labelID string, on bool, ids [
 			op = imap.StoreFlagsAdd
 		}
 		for mb, uids := range groups {
-			if on && mb == label {
+			if on && mb.mailbox == label {
 				continue
 			}
-			if _, err := c.Select(mb, nil).Wait(); err != nil {
+			if err := selectBox(c, mb); err != nil {
 				return err
 			}
 			if err := c.StoreGmailLabels(imap.UIDSetNum(uids...), op, []string{label}).Close(); err != nil {
@@ -452,10 +523,10 @@ func (a *Account) gmailLabel(ctx context.Context, labelID string, on bool, ids [
 		}
 		return a.with(func(c *imapclient.Client) error {
 			for mb, uids := range groups {
-				if mb == label {
+				if mb.mailbox == label {
 					continue
 				}
-				if _, err := c.Select(mb, nil).Wait(); err != nil {
+				if err := selectBox(c, mb); err != nil {
 					return err
 				}
 				if _, err := c.Copy(imap.UIDSetNum(uids...), label).Wait(); err != nil {
