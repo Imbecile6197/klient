@@ -222,7 +222,7 @@ func Default() Config {
 		Feeds: []Feed{
 			{Name: "Spamhaus DROP (IPv4)", URL: "https://www.spamhaus.org/drop/drop_v4.json", Kind: "spamhaus-drop-json", Enabled: true},
 			{Name: "Spamhaus DROP (IPv6)", URL: "https://www.spamhaus.org/drop/drop_v6.json", Kind: "spamhaus-drop-json", Enabled: true},
-			{Name: "URLhaus (abuse.ch)", URL: "https://urlhaus.abuse.ch/downloads/hostfile/", Kind: "hostfile", Enabled: true},
+			{Name: "URLhaus (abuse.ch)", URL: urlhausMirror, Kind: "hostfile", Enabled: true},
 			{Name: "OpenPhish", URL: "https://raw.githubusercontent.com/openphish/public_feed/refs/heads/main/feed.txt", Kind: "url-list", Enabled: true},
 		},
 	}
@@ -245,6 +245,23 @@ func DataDir() string {
 
 func path() string { return filepath.Join(ConfigDir(), "config.json") }
 
+// abuse.ch closed its keyless URLhaus downloads in October 2026 (HTTP 410).
+// The malware-filter project publishes the same data in the same format.
+const (
+	urlhausRetired = "https://urlhaus.abuse.ch/downloads/hostfile"
+	urlhausMirror  = "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts-online.txt"
+)
+
+// replaceRetiredFeeds gives saved feeds with a retired address the new one.
+// Name and Enabled stay, so the next download replaces the outdated copy.
+func replaceRetiredFeeds(feeds []Feed) {
+	for i := range feeds {
+		if strings.TrimSuffix(feeds[i].URL, "/") == urlhausRetired {
+			feeds[i].URL = urlhausMirror
+		}
+	}
+}
+
 // Load reads the config file, creating it with defaults if it is missing.
 func Load() (Config, error) {
 	cfg := Default()
@@ -265,6 +282,7 @@ func Load() (Config, error) {
 	if cfg.SpamProvider == "" {
 		cfg.SpamProvider = "claude"
 	}
+	replaceRetiredFeeds(cfg.Feeds)
 	return cfg, nil
 }
 

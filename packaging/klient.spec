@@ -80,6 +80,9 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{app_id}.meta
 %{_metainfodir}/%{app_id}.metainfo.xml
 
 %changelog
+* Thu Dec 31 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.15-1
+- URLhaus blocklist downloaded from the malware-filter mirror (issue 9)
+
 * Fri Dec 25 2026 Imbecile6197 <Imbecile6197@users.noreply.github.com> - 0.12.14-1
 - No repeated sending when only the copy in Sent could not be saved
 - Scheduled mail keeps formatting, Bcc and conversation; snoozed mail returns

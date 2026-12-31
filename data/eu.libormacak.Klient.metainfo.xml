@@ -95,6 +95,13 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.12.15" date="2026-12-31">
+      <description>
+        <p>Links to websites with malware are recognised again: the URLhaus blocklist moved to a new address.</p>
+        <p xml:lang="cs">Odkazy na weby s malwarem se zase rozpoznají: seznam URLhaus se stahuje z nové adresy.</p>
+        <p xml:lang="de">Links zu Websites mit Schadsoftware werden wieder erkannt: Die Sperrliste URLhaus wird von einer neuen Adresse geladen.</p>
+      </description>
+    </release>
     <release version="0.12.14" date="2026-12-25">
       <description>
         <p>Safer sending: a message is no longer sent again when only its copy in Sent could not be saved, scheduled mail keeps its formatting, Bcc recipients and conversation, and snoozed mail comes back reliably. Many smaller fixes in drafts, folders and displayed messages.</p>

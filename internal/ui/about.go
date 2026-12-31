@@ -52,7 +52,7 @@ func (a *App) showAbout() {
 	d.AddLegalSection("fyne.io/systray", "© Fyne.io", gtk.LicenseApache20, "")
 	d.AddLegalSection("klauspost/compress", "© Klaus Post", gtk.LicenseBSD3, "")
 	d.AddLegalSection("modernc.org/sqlite", "© The Sqlite Authors", gtk.LicenseBSD3, "")
-	d.AddLegalSection(i18n.T("Blocklists"), "Spamhaus DROP, URLhaus (abuse.ch), OpenPhish", gtk.LicenseCustom,
+	d.AddLegalSection(i18n.T("Blocklists"), "Spamhaus DROP, URLhaus (abuse.ch, via malware-filter), OpenPhish", gtk.LicenseCustom,
 		i18n.T("The blocklist data is subject to the terms of its providers and is downloaded for personal, non-commercial use."))
 
 	d.SetDebugInfo(a.debugInfo())
